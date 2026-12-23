@@ -46,7 +46,7 @@ func TestMigrationLockAcquireRelease(t *testing.T) {
 	}
 	defer func() { _ = ac.Close() }()
 
-	acquired, err := ac.acquireMigrationLock()
+	acquired, err := ac.acquireMigrationLock("owner")
 	if err != nil {
 		t.Fatalf("acquireMigrationLock() error: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestMigrationLockAcquireRelease(t *testing.T) {
 		t.Error("expected to acquire lock")
 	}
 
-	if err := ac.releaseMigrationLock(); err != nil {
+	if err := ac.releaseMigrationLock("owner"); err != nil {
 		t.Fatalf("releaseMigrationLock() error: %v", err)
 	}
 }
@@ -72,7 +72,7 @@ func TestMigrationLockAlreadyHeld(t *testing.T) {
 	}
 	defer func() { _ = ac.Close() }()
 
-	acquired, err := ac.acquireMigrationLock()
+	acquired, err := ac.acquireMigrationLock("owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestMigrationLockAlreadyHeld(t *testing.T) {
 		t.Fatal("first acquire should succeed")
 	}
 
-	acquired2, err := ac.acquireMigrationLock()
+	acquired2, err := ac.acquireMigrationLock("owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestMigrationLockAlreadyHeld(t *testing.T) {
 		t.Error("second acquire should fail (lock already held)")
 	}
 
-	_ = ac.releaseMigrationLock()
+	_ = ac.releaseMigrationLock("owner")
 }
 
 func TestMigrationInProgress(t *testing.T) {
