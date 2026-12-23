@@ -3,6 +3,7 @@
 package acor
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -73,17 +74,35 @@ func (ac *AhoCorasick) releaseMigrationLock(owner string) error {
 	return nil
 }
 
-// commitMigration runs swap only while owner still holds the lock and no V2 data
-// exists. Watching both keys makes the check and the swap one atomic step, so a
+// alreadyV2 reports whether V2 data stands in the way of a migration. A V2 trie
+// without keywords does not when V1 keywords exist: releases up to v1.7.0 created
+// one whenever a V1 collection was opened with the default schema.
+func (ac *AhoCorasick) alreadyV2(client redis.Cmdable) (bool, error) {
+	trie, err := client.HGetAll(ac.ctx, trieKey(ac.name)).Result()
+	if err != nil || len(trie) == 0 {
+		return false, err
+	}
+	if data, ok := trie[fieldKeywords]; ok {
+		var keywords []string
+		if json.Unmarshal([]byte(data), &keywords) != nil || len(keywords) > 0 {
+			return true, nil
+		}
+	}
+	v1Exists, err := client.Exists(ac.ctx, keywordKey(ac.name)).Result()
+	return v1Exists == 0, err
+}
+
+// commitMigration runs swap only while owner still holds the lock and no V2 keywords
+// exist. Watching both keys makes the check and the swap one atomic step, so a
 // migration that outlived its lock cannot overwrite newer V2 writes.
 func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) error) error {
 	lockKey, tKey := ac.migrationLockKey(), trieKey(ac.name)
 	err := ac.redisClient.Watch(ac.ctx, func(tx *redis.Tx) error {
-		exists, err := tx.Exists(ac.ctx, tKey).Result()
+		migrated, err := ac.alreadyV2(tx)
 		if err != nil {
 			return err
 		}
-		if exists != 0 {
+		if migrated {
 			return ErrAlreadyV2
 		}
 		current, err := tx.Get(ac.ctx, lockKey).Result()
@@ -118,6 +137,10 @@ func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) 
 // The lock has a 5-minute TTL to handle client crashes. A migration that takes
 // longer changes nothing if the lock is gone when it commits: it returns
 // ErrMigrationInProg, or ErrAlreadyV2 if another migration finished first.
+//
+// It returns ErrAlreadyV2 when V2 keywords exist. An empty V2 collection next to
+// V1 keywords is replaced, so an instance opened with the default schema can
+// migrate too.
 //
 // On success the instance switches to V2 operations and becomes writable, since
 // the read-only rule is V1's. It runs uncached: EnableCache is refused on a V1
@@ -171,11 +194,11 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 		DryRun:     opts.DryRun,
 	}
 
-	trieExists, err := ac.redisClient.Exists(ac.ctx, trieKey(ac.name)).Result()
+	migrated, err := ac.alreadyV2(ac.redisClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check V2 keys: %w", err)
 	}
-	if trieExists > 0 {
+	if migrated {
 		return nil, ErrAlreadyV2
 	}
 
@@ -373,6 +396,15 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 	// Swap ops to v2Operations so the instance uses V2 schema operations
 	// going forward. The cache is already set up if EnableCache was true.
 	ac.ops = ac.newV2Ops(ac.cache)
+
+	// Instances already serving this collection as an empty V2 one must reload.
+	if ac.cache != nil {
+		ac.cache.invalidate()
+	}
+	payload := invalidationPayload(ac.name, newInvalidationID())
+	if pubErr := ac.redisClient.Publish(ac.ctx, invalidateChannelPrefix+ac.name, payload).Err(); pubErr != nil && ac.logger != nil {
+		ac.logger.Printf("warning: failed to publish cache invalidation after migration: %v", pubErr)
+	}
 
 	result.Status = migrationStatusSuccess
 	result.DurationMs = time.Since(start).Milliseconds()

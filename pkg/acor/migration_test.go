@@ -302,3 +302,66 @@ func TestStalledMigrationKeepsAnotherOwnersLock(t *testing.T) {
 		t.Errorf("V1 Find = %v, want [he]", matches)
 	}
 }
+
+// Every command of the CLI opens a collection with the default schema, so opening
+// V1 data that way must neither hide it from a migration nor write to it.
+func TestMigrateV1DataOpenedWithDefaultSchema(t *testing.T) {
+	for name, placeholder := range map[string]bool{"untouched": false, "empty V2 trie left by an older release": true} {
+		t.Run(name, func(t *testing.T) {
+			server := miniredis.RunT(t)
+			if _, err := v1Writable(t, openV1Migration(t, server)).Add("he"); err != nil {
+				t.Fatal(err)
+			}
+			if placeholder {
+				server.HSet("{stalled}:trie", "version", "1", "keywords", "[]", "prefixes", `[""]`)
+			}
+			before := server.Dump()
+			ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled", EnableCache: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ac.Close() }()
+			if matches, findErr := ac.Find("he"); findErr != nil || len(matches) != 0 {
+				t.Fatalf("V2 Find before migration = %v, %v, want none", matches, findErr)
+			}
+			result, err := ac.MigrateV1ToV2(&MigrationOptions{DryRun: true})
+			if err != nil || result.Keywords != 1 {
+				t.Fatalf("dry run = %+v, %v, want 1 keyword", result, err)
+			}
+			if after := server.Dump(); after != before {
+				t.Errorf("opening and previewing changed Redis:\n%s\nwant:\n%s", after, before)
+			}
+			if _, err = ac.MigrateV1ToV2(nil); err != nil {
+				t.Fatalf("migration: %v", err)
+			}
+			if matches, findErr := ac.Find("he"); findErr != nil || !slices.Equal(matches, []string{"he"}) {
+				t.Errorf("Find after migration = %v, %v, want [he]", matches, findErr)
+			}
+			if _, err = ac.MigrateV1ToV2(nil); !errors.Is(err, ErrAlreadyV2) {
+				t.Errorf("second migration = %v, want ErrAlreadyV2", err)
+			}
+		})
+	}
+}
+
+func TestMigrateKeepsExistingV2Keywords(t *testing.T) {
+	server := miniredis.RunT(t)
+	if _, err := v1Writable(t, openV1Migration(t, server)).Add("he"); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ac.Close() }()
+	if _, err = ac.Add("she"); err != nil {
+		t.Fatal(err)
+	}
+	before := server.Dump()
+	if _, err = ac.MigrateV1ToV2(nil); !errors.Is(err, ErrAlreadyV2) {
+		t.Errorf("migration over V2 keywords = %v, want ErrAlreadyV2", err)
+	}
+	if after := server.Dump(); after != before {
+		t.Errorf("refused migration changed Redis:\n%s\nwant:\n%s", after, before)
+	}
+}

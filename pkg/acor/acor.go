@@ -615,7 +615,8 @@ func (ac *AhoCorasick) SchemaVersion() int {
 // blocked on Redis.
 func (ac *AhoCorasick) init(ctx context.Context) error {
 	if ac.schemaVersion == SchemaV2 {
-		exists, err := ac.storage.Exists(ctx, trieKey(ac.name))
+		// V1 keywords still waiting for MigrateV1ToV2 are left as they are.
+		exists, err := ac.storage.Exists(ctx, trieKey(ac.name), keywordKey(ac.name))
 		if err != nil {
 			return fmt.Errorf("failed to check trie key: %w", err)
 		}

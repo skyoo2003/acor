@@ -58,6 +58,6 @@ the preset engines, not to the schema.
 
 ```bash
 acor -name mycollection schema-version   # what you have now
-acor -name mycollection migrate --dry-run
+acor -name mycollection -dry-run migrate
 acor -name mycollection migrate
 ```

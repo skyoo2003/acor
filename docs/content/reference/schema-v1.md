@@ -29,7 +29,7 @@ worth. Compare against [Schema V2](../schema-v2/#against-v1).
 ## Migrating
 
 ```bash
-acor -name mycollection migrate --dry-run   # preview
+acor -name mycollection -dry-run migrate    # preview
 acor -name mycollection migrate             # execute
 acor -name mycollection migrate-rollback    # back to V1
 ```
