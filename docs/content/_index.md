@@ -6,7 +6,7 @@ hero_text: ACOR stores and queries Aho-Corasick patterns in Redis, and reaches y
 
 ## Getting Started
 
-ACOR requires Go 1.25 or newer and Redis 3.0 or newer, or Valkey 7.2 or newer.
+ACOR requires Go 1.26 or newer and Redis 3.0 or newer, or Valkey 7.2 or newer.
 
 ```sh
 go get github.com/skyoo2003/acor/pkg/acor@latest

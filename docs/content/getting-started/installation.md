@@ -5,7 +5,7 @@ weight: 1
 
 # Installation
 
-Requires **Go 1.25+** and **Redis 3.0+** or **Valkey 7.2+**.
+Requires **Go 1.26+** and **Redis 3.0+** or **Valkey 7.2+**.
 
 ACOR speaks RESP through [go-redis v9](https://github.com/redis/go-redis), so any
 Redis- or Valkey-compatible server works. RESP3 is negotiated on connect and falls back
