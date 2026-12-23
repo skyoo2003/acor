@@ -266,6 +266,7 @@ func TestVersionedPruneCollectsAbandonedTargetShard(t *testing.T) {
 
 // pausedPruneHook calls pause once, just before Prune sends its first shard chunk
 // deletion. It keeps every earlier script sent to that shard's maintenance key.
+// Only calls whose context carries the hook count, not background refreshes.
 type pausedPruneHook struct {
 	pause func()
 	sent  [][]interface{}
@@ -278,7 +279,7 @@ func (h *pausedPruneHook) ProcessPipelineHook(next redis.ProcessPipelineHook) re
 func (h *pausedPruneHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		args := cmd.Args()
-		if h.pause != nil && cmd.Name() == "eval" && strings.Contains(fmt.Sprint(args[3]), "-shard-") {
+		if ctx.Value(h) != nil && h.pause != nil && cmd.Name() == "eval" && strings.Contains(fmt.Sprint(args[3]), "-shard-") {
 			if strings.Contains(fmt.Sprint(args[4:]...), ":chunk:") {
 				pause := h.pause
 				h.pause = nil
@@ -288,6 +289,25 @@ func (h *pausedPruneHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook 
 			}
 		}
 		return next(ctx, cmd)
+	}
+}
+
+// waitForIdleRefresh returns once every handle serves version and no refresh still
+// leases an older one, which Prune would retain.
+func waitForIdleRefresh(t *testing.T, version Version, handles ...*VersionedCollection) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, v := range handles {
+		if err := v.WaitForVersion(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for handles[0].client.ZCard(ctx, handles[0].key("leases")).Val() != 0 {
+		if ctx.Err() != nil {
+			t.Fatal("background refresh still holds a lease")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -326,7 +346,8 @@ func TestVersionedPruneLateScriptKeepsActiveData(t *testing.T) {
 				}
 			}
 			pruner.client.AddHook(hook)
-			if _, err = pruner.Prune(ctx); !errors.Is(err, ErrMaintenance) {
+			waitForIdleRefresh(t, active.Version, pruner, writer)
+			if _, err = pruner.Prune(context.WithValue(ctx, hook, true)); !errors.Is(err, ErrMaintenance) {
 				t.Errorf("expired Prune error = %v, want ErrMaintenance", err)
 			}
 			if !paused || len(hook.sent) == 0 {
