@@ -280,6 +280,9 @@ func v3ValidBucketReferences(bucket v3Bucket) bool {
 
 // A shard lease never outlives its global writer lease. Shard maintenance uses
 // the same monotonic global fence, rejecting a delayed pre-maintenance mirror.
+// A live writer proves that every Prune up to the global fence is over. Its shard
+// fence is half a step higher, so no late script of those can take the shard back,
+// while the next Prune and other writers still can.
 func (v *VersionedCollection) mirrorWriter(ctx context.Context, l *v3Lease, shard uint16) error {
 	if l.closed.Load() || l.expired.Load() {
 		return ErrLeaseExpired
@@ -288,7 +291,7 @@ func (v *VersionedCollection) mirrorWriter(ctx context.Context, l *v3Lease, shar
  if redis.call('EXISTS',KEYS[1])==1 then return {} end
  local e=redis.call('ZSCORE',KEYS[2],ARGV[1])
  if not e or tonumber(e)<=now then return {} end
- return {e,redis.call('GET',KEYS[3]) or '0'}`
+ return {e,(redis.call('GET',KEYS[3]) or '0')..'.5'}`
 	r, err := v.client.Eval(ctx, deadline, []string{v.key(v3Maintenance), v.key("writers"), v.key("fence")}, l.member).StringSlice()
 	if err != nil {
 		return err

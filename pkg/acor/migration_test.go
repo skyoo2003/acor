@@ -5,7 +5,10 @@ package acor
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	miniredis "github.com/alicebob/miniredis/v2"
 	redis "github.com/redis/go-redis/v9"
@@ -221,5 +224,81 @@ func TestRollbackToV1NoV1Keys(t *testing.T) {
 	err := ac.RollbackToV1()
 	if err == nil {
 		t.Error("RollbackToV1 should return error when V1 keys don't exist")
+	}
+}
+
+func openV1Migration(t *testing.T, server *miniredis.Miniredis) *AhoCorasick {
+	t.Helper()
+	ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled", SchemaVersion: SchemaV1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ac.Close() })
+	return ac
+}
+
+// stallAtWrite runs fn after the V1 data was read and before V2 is written, once
+// the migration lock has expired.
+func stallAtWrite(server *miniredis.Miniredis, fn func()) *MigrationOptions {
+	return &MigrationOptions{Progress: func(done, total int, _ string) {
+		if done == total {
+			server.FastForward(migrationLockTTL + time.Second)
+			fn()
+		}
+	}}
+}
+
+func TestStalledMigrationKeepsNewerV2Writes(t *testing.T) {
+	server := miniredis.RunT(t)
+	if _, err := v1Writable(t, openV1Migration(t, server)).Add("he"); err != nil {
+		t.Fatal(err)
+	}
+	stalled, other := openV1Migration(t, server), openV1Migration(t, server)
+
+	_, err := stalled.MigrateV1ToV2(stallAtWrite(server, func() {
+		if _, otherErr := other.MigrateV1ToV2(nil); otherErr != nil {
+			t.Errorf("second migration: %v", otherErr)
+		}
+		if _, otherErr := other.Add("she"); otherErr != nil {
+			t.Errorf("Add after migration: %v", otherErr)
+		}
+	}))
+	if !errors.Is(err, ErrAlreadyV2) {
+		t.Errorf("stalled migration error = %v, want ErrAlreadyV2", err)
+	}
+	matches, err := other.Find("she")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(matches)
+	if !slices.Equal(matches, []string{"he", "she"}) {
+		t.Errorf("Find after stalled migration = %v, want [he she]", matches)
+	}
+}
+
+func TestStalledMigrationKeepsAnotherOwnersLock(t *testing.T) {
+	server := miniredis.RunT(t)
+	if _, err := v1Writable(t, openV1Migration(t, server)).Add("he"); err != nil {
+		t.Fatal(err)
+	}
+	stalled := openV1Migration(t, server)
+
+	_, err := stalled.MigrateV1ToV2(stallAtWrite(server, func() {
+		if setErr := server.Set("{stalled}:migration_lock", "another owner"); setErr != nil {
+			t.Error(setErr)
+		}
+	}))
+	if !errors.Is(err, ErrMigrationInProg) {
+		t.Errorf("stalled migration error = %v, want ErrMigrationInProg", err)
+	}
+	if _, err = openV1Migration(t, server).MigrateV1ToV2(nil); !errors.Is(err, ErrMigrationInProg) {
+		t.Errorf("migration while another owner holds the lock = %v, want ErrMigrationInProg", err)
+	}
+	matches, err := openV1Migration(t, server).Find("he")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(matches, []string{"he"}) {
+		t.Errorf("V1 Find = %v, want [he]", matches)
 	}
 }
