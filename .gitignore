@@ -1,9 +1,9 @@
-# IDE
+# Tools
 /.vscode/
 /.idea/
 /.serena/
 /.sisyphus/
-/.claude/
+/.codegraph/
 
 # Build
 /bin/
