@@ -149,7 +149,8 @@ func (ac *redisBackedAC) Close() error {
 // --- internal helpers ---
 
 func (ac *redisBackedAC) initTrie(ctx context.Context) error {
-	exists, err := ac.storage.Exists(ctx, trieKey(ac.name))
+	// V1 keywords still waiting for MigrateV1ToV2 are left as they are.
+	exists, err := ac.storage.Exists(ctx, trieKey(ac.name), keywordKey(ac.name))
 	if err != nil {
 		return fmt.Errorf("check trie key: %w", err)
 	}

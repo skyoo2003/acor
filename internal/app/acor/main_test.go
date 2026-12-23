@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alicebob/miniredis/v2"
+
 	"github.com/skyoo2003/acor/pkg/acor"
 )
 
@@ -598,6 +600,39 @@ func TestRunMigrateCommand(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "\"status\":\"success\"") {
 		t.Fatalf("expected stdout to contain success status, got %q", stdout.String())
+	}
+}
+
+// Uses the real service: the bug it guards against sat in how the CLI opens a
+// collection, which a fake cannot show.
+func TestRunMigratesV1Collection(t *testing.T) {
+	server := miniredis.RunT(t)
+	for key, members := range map[string][]string{
+		"{old}:keyword": {"he"}, "{old}:output:he": {"he"}, "{old}:node:he": {"h", "he"},
+	} {
+		if _, err := server.SAdd(key, members...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, prefix := range []string{"", "h", "he"} {
+		if _, err := server.ZAdd("{old}:prefix", 0, prefix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invoke := func(args ...string) string {
+		t.Helper()
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		if code := run(append([]string{"-addr", server.Addr(), "-name", "old"}, args...), stdout, stderr, createService); code != 0 {
+			t.Fatalf("%v: exit code %d, stderr %q", args, code, stderr.String())
+		}
+		return stdout.String()
+	}
+	if out := invoke("-dry-run", "migrate"); !strings.Contains(out, `"keywords":1`) {
+		t.Errorf("dry run = %s, want 1 keyword", out)
+	}
+	invoke("migrate")
+	if out := invoke("find", "he"); !strings.Contains(out, `"matches":["he"]`) {
+		t.Errorf("find after migrate = %s, want he", out)
 	}
 }
 
