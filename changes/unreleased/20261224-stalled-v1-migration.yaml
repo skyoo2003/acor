@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`MigrateV1ToV2` no longer overwrites newer V2 data after its five-minute lock expired; it returns `ErrMigrationInProg` or `ErrAlreadyV2` instead.'
+time: 2026-12-24T03:41:36+09:00
+custom:
+  Issue: "287"

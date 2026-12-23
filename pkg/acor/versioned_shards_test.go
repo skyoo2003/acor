@@ -264,6 +264,111 @@ func TestVersionedPruneCollectsAbandonedTargetShard(t *testing.T) {
 	}
 }
 
+// pausedPruneHook calls pause once, just before Prune sends its first shard chunk
+// deletion. It keeps every earlier script sent to that shard's maintenance key.
+// Only calls whose context carries the hook count, not background refreshes.
+type pausedPruneHook struct {
+	pause func()
+	sent  [][]interface{}
+}
+
+func (h *pausedPruneHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *pausedPruneHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h *pausedPruneHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		args := cmd.Args()
+		if ctx.Value(h) != nil && h.pause != nil && cmd.Name() == "eval" && strings.Contains(fmt.Sprint(args[3]), "-shard-") {
+			if strings.Contains(fmt.Sprint(args[4:]...), ":chunk:") {
+				pause := h.pause
+				h.pause = nil
+				pause()
+			} else {
+				h.sent = append(h.sent, slices.Clone(args))
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// waitForIdleRefresh returns once every handle serves version and no refresh still
+// leases an older one, which Prune would retain.
+func waitForIdleRefresh(t *testing.T, version Version, handles ...*VersionedCollection) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, v := range handles {
+		if err := v.WaitForVersion(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for handles[0].client.ZCard(ctx, handles[0].key("leases")).Val() != 0 {
+		if ctx.Err() != nil {
+			t.Fatal("background refresh still holds a lease")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// go-redis retries a timed-out script, so Redis may run the abandoned first copy
+// much later. It must not revive a paused Prune whose authority already expired.
+func TestVersionedPruneLateScriptKeepsActiveData(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late=%v", late), func(t *testing.T) {
+			ctx := context.Background()
+			server := miniredis.RunT(t)
+			pruner := openShardedV3Test(t, server, "late-prune")
+			writer := openShardedV3Test(t, server, "late-prune")
+			old, err := writer.Replace(ctx, writer.Status().ServingVersion, []string{"alpha"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			active, err := writer.Replace(ctx, old.Version, []string{"beta"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer.client.ZAdd(ctx, writer.key("generations"), redis.Z{Score: 1, Member: string(old.Version)})
+
+			paused := false
+			hook := &pausedPruneHook{}
+			hook.pause = func() {
+				paused = true
+				server.FastForward((v3MaintenanceTTL + 1) * time.Millisecond)
+				// Equal content has an equal key, so this reuses the chunk Prune is about to delete.
+				if _, writeErr := writer.Replace(ctx, active.Version, []string{"alpha"}); writeErr != nil {
+					t.Errorf("write after maintenance expired: %v", writeErr)
+				}
+				if late {
+					for _, script := range hook.sent {
+						_ = writer.client.Do(ctx, script...).Err()
+					}
+				}
+			}
+			pruner.client.AddHook(hook)
+			waitForIdleRefresh(t, active.Version, pruner, writer)
+			if _, err = pruner.Prune(context.WithValue(ctx, hook, true)); !errors.Is(err, ErrMaintenance) {
+				t.Errorf("expired Prune error = %v, want ErrMaintenance", err)
+			}
+			if !paused || len(hook.sent) == 0 {
+				t.Fatal("Prune never reached a shard chunk deletion")
+			}
+			snapshot, err := writer.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer snapshot.Close(ctx)
+			page, err := snapshot.List(ctx, "", 10)
+			if err != nil {
+				t.Fatalf("active dictionary is unreadable: %v", err)
+			}
+			if !slices.Equal(page.Keywords, []string{"alpha"}) {
+				t.Fatalf("active dictionary = %v, want [alpha]", page.Keywords)
+			}
+		})
+	}
+}
+
 // A stale pruner must not delete after losing either its global or shard fence.
 func TestVersionedPruneShardFencesRejectStaleOwner(t *testing.T) {
 	for _, cause := range []string{"global-expired", "newer-shard-fence", "shard-maintenance", "live-shard-writer"} {

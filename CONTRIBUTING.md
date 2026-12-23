@@ -53,7 +53,7 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
 
 ### Prerequisites
 
-- Go >= 1.25 (CI builds and tests on 1.25 and 1.26)
+- Go >= 1.26 (CI builds and tests on 1.26)
 - Redis >= 3.0, or Valkey >= 7.2 (for integration tests) — the same floor stated in
   [`README.md`](README.md) and the
   [installation guide](docs/content/getting-started/installation.md). CI exercises

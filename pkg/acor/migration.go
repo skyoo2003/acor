@@ -55,22 +55,51 @@ func (ac *AhoCorasick) migrationLockKey() string {
 	return keyPrefix(ac.name) + migrationLockKeySuffix
 }
 
-func (ac *AhoCorasick) acquireMigrationLock() (bool, error) {
+func (ac *AhoCorasick) acquireMigrationLock(owner string) (bool, error) {
 	lockKey := ac.migrationLockKey()
-	result, err := ac.redisClient.SetNX(ac.ctx, lockKey, "migrating", migrationLockTTL).Result()
+	result, err := ac.redisClient.SetNX(ac.ctx, lockKey, owner, migrationLockTTL).Result()
 	if err != nil {
 		return false, fmt.Errorf("failed to acquire migration lock: %w", err)
 	}
 	return result, nil
 }
 
-func (ac *AhoCorasick) releaseMigrationLock() error {
-	lockKey := ac.migrationLockKey()
-	_, err := ac.redisClient.Del(ac.ctx, lockKey).Result()
-	if err != nil {
+// releaseMigrationLock leaves the lock alone if it expired and has a new owner.
+func (ac *AhoCorasick) releaseMigrationLock(owner string) error {
+	const release = `if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`
+	if err := ac.redisClient.Eval(ac.ctx, release, []string{ac.migrationLockKey()}, owner).Err(); err != nil {
 		return fmt.Errorf("failed to release migration lock: %w", err)
 	}
 	return nil
+}
+
+// commitMigration runs swap only while owner still holds the lock and no V2 data
+// exists. Watching both keys makes the check and the swap one atomic step, so a
+// migration that outlived its lock cannot overwrite newer V2 writes.
+func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) error) error {
+	lockKey, tKey := ac.migrationLockKey(), trieKey(ac.name)
+	err := ac.redisClient.Watch(ac.ctx, func(tx *redis.Tx) error {
+		exists, err := tx.Exists(ac.ctx, tKey).Result()
+		if err != nil {
+			return err
+		}
+		if exists != 0 {
+			return ErrAlreadyV2
+		}
+		current, err := tx.Get(ac.ctx, lockKey).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return err
+		}
+		if current != owner {
+			return ErrMigrationInProg
+		}
+		_, err = tx.TxPipelined(ac.ctx, swap)
+		return err
+	}, lockKey, tKey)
+	if errors.Is(err, redis.TxFailedErr) {
+		return ErrMigrationInProg
+	}
+	return err
 }
 
 // MigrateV1ToV2 migrates the collection from V1 schema to V2 schema.
@@ -86,7 +115,9 @@ func (ac *AhoCorasick) releaseMigrationLock() error {
 //  5. Releases the migration lock
 //
 // Use DryRun=true in opts to preview the migration without writing anything.
-// The lock has a 5-minute TTL to handle client crashes.
+// The lock has a 5-minute TTL to handle client crashes. A migration that takes
+// longer changes nothing if the lock is gone when it commits: it returns
+// ErrMigrationInProg, or ErrAlreadyV2 if another migration finished first.
 //
 // On success the instance switches to V2 operations and becomes writable, since
 // the read-only rule is V1's. It runs uncached: EnableCache is refused on a V1
@@ -116,7 +147,8 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 		opts = DefaultMigrationOptions()
 	}
 
-	acquired, err := ac.acquireMigrationLock()
+	owner := v3ID()
+	acquired, err := ac.acquireMigrationLock(owner)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +156,7 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 		return nil, ErrMigrationInProg
 	}
 	defer func() {
-		if releaseErr := ac.releaseMigrationLock(); releaseErr != nil {
+		if releaseErr := ac.releaseMigrationLock(owner); releaseErr != nil {
 			if ac.logger != nil {
 				ac.logger.Printf("warning: failed to release migration lock: %v", releaseErr)
 			}
@@ -307,7 +339,7 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 		}
 	}
 
-	_, err = ac.redisClient.TxPipelined(ac.ctx, func(pipe redis.Pipeliner) error {
+	err = ac.commitMigration(owner, func(pipe redis.Pipeliner) error {
 		if !opts.KeepOldKeys {
 			pipe.Del(ac.ctx, keywordKey(ac.name), prefixKey(ac.name), suffixKey(ac.name))
 			for _, p := range prefixes {
