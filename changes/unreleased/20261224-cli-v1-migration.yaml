@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`acor migrate` now converts V1 collections instead of reporting that they are already on V2, including collections where an earlier release left an empty V2 trie.'
+time: 2026-12-24T04:14:55+09:00
+custom:
+  Issue: "289"
