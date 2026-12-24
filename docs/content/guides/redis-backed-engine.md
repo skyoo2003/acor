@@ -63,8 +63,10 @@ all delay recovery. This is eventual refresh, not strong consistency.
 
 Concurrent stale reads share one reload job while each request observes its own context
 cancellation — cancelling one waiter leaves the others running, and all waiters leaving
-(or `Close`) cancels the job. Redis reads and engine builds run outside the state lock,
-and a generation check rejects snapshots overtaken by local writes.
+(or `Close`) cancels the job. Redis reads and engine builds run outside the state lock.
+A snapshot overtaken by a write answers only the searches that were already waiting when
+the write arrived. Later searches wait for the next reload, so frequent writes slow
+searches down but cannot block them.
 
 Watch `CacheStats().PresetReloadFailures` (once per failed shared job) and
 `PresetPollFailures` (per failed version poll) alongside your search errors. Cancellation
@@ -80,6 +82,10 @@ see [Redis topologies](../../getting-started/quick-start/#redis-topologies).
 `DialTimeout`, `ReadTimeout`, `WriteTimeout`, `MaxRetries`, and `PoolSize` pass straight
 to go-redis for every topology. Zero keeps the go-redis default; `-1` disables the
 read/write timeouts or command retries where supported.
+
+A context deadline also interrupts a call that is waiting for Redis. After a deadline or
+another error, a write may still have been committed. Read the collection again before you
+decide that it was not.
 
 ## Preset mode versus plain V2
 

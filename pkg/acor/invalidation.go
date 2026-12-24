@@ -213,11 +213,11 @@ func pollEvery(ctx context.Context, stopCh <-chan struct{}, interval time.Durati
 // subscribeInvalidations subscribes to the collection's invalidation channel and
 // calls onMessage for every payload received, until stopCh is closed, ctx is
 // canceled, or the subscription channel closes. The caller closes the returned
-// subscription to release the connection.
-func subscribeInvalidations(ctx context.Context, storage kvStorage, name string,
+// subscription to release the connection. setupCtx bounds only the subscribe itself.
+func subscribeInvalidations(setupCtx, ctx context.Context, storage kvStorage, name string, //nolint:revive // two lifetimes
 	stopCh <-chan struct{}, onMessage func(payload string)) (subscription, error) {
-	pubsub := storage.Subscribe(ctx, invalidateChannelPrefix+name)
-	if err := pubsub.Receive(ctx); err != nil {
+	pubsub := storage.Subscribe(setupCtx, invalidateChannelPrefix+name)
+	if err := pubsub.Receive(setupCtx); err != nil {
 		_ = pubsub.Close()
 		return nil, err
 	}

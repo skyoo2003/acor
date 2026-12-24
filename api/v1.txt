@@ -290,11 +290,13 @@ var ErrAlreadyV2
 var ErrCacheRequiresV2
 var ErrCacheWithPreset
 var ErrCasePolicy
+var ErrCollectionMissing
 var ErrCommitUnknown
 var ErrConcurrencyConflict
 var ErrEmptyKeyword
 var ErrInputLimit
 var ErrInvalidChunkSize
+var ErrInvalidKeyword
 var ErrInvalidName
 var ErrInvalidVersion
 var ErrLeaseExpired

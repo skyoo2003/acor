@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -362,5 +363,28 @@ func TestMigrateKeepsExistingV2Keywords(t *testing.T) {
 	}
 	if after := server.Dump(); after != before {
 		t.Errorf("refused migration changed Redis:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+func TestMigrationReadsInBatches(t *testing.T) {
+	server := miniredis.RunT(t)
+	fixture := v1Writable(t, openV1Migration(t, server))
+	for i := range 100 {
+		if _, err := fixture.Add(fmt.Sprintf("word%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ac := openV1Migration(t, server)
+	trips := 0
+	ac.redisClient.AddHook(countingHook{&trips})
+	result, err := ac.MigrateV1ToV2(nil)
+	if err != nil || result.Keywords != 100 {
+		t.Fatalf("migration = %+v, %v", result, err)
+	}
+	if trips > 25 {
+		t.Errorf("migration took %d round trips; reads must not grow with the dictionary", trips)
+	}
+	if got, err := ac.Find("xword42x"); err != nil || !slices.Equal(got, []string{"word42"}) {
+		t.Errorf("Find after migration = %v, %v, want [word42]", got, err)
 	}
 }

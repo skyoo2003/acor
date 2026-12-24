@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/redis/go-redis/v9"
 
@@ -82,6 +83,9 @@ func (o *v2Operations) add(ctx context.Context, keyword string) (int, error) {
 	if keyword == "" {
 		return 0, nil
 	}
+	if !utf8.ValidString(keyword) {
+		return 0, ErrInvalidKeyword
+	}
 	added, err := retryOnConflict(ctx, func() (int, error) { return o.tryAddV2(ctx, keyword) })
 	o.afterWrite(ctx, added, err)
 	return added, err
@@ -91,6 +95,9 @@ func (o *v2Operations) remove(ctx context.Context, keyword string) (int, error) 
 	keyword = normalizeKeyword(keyword, o.caseSensitive)
 	if keyword == "" {
 		return 0, nil
+	}
+	if !utf8.ValidString(keyword) {
+		return 0, ErrInvalidKeyword
 	}
 	removed, err := retryOnConflict(ctx, func() (int, error) { return o.tryRemoveV2(ctx, keyword) })
 	o.afterWrite(ctx, removed, err)
@@ -109,29 +116,11 @@ func (o *v2Operations) flush(ctx context.Context) error {
 }
 
 func (o *v2Operations) info(ctx context.Context) (*AhoCorasickInfo, error) {
-	result, err := o.storage.HGetAll(ctx, trieKey(o.name))
+	snap, err := readTrieSnapshot(ctx, o.storage, o.name)
 	if err != nil {
-		return nil, newRedisError("HGETALL", trieKey(o.name), err)
+		return nil, err
 	}
-
-	var keywords []string
-	if data, ok := result[fieldKeywords]; ok {
-		if err := json.Unmarshal([]byte(data), &keywords); err != nil {
-			return nil, newOperationError("unmarshal", SchemaV2, err)
-		}
-	}
-
-	var prefixes []string
-	if data, ok := result[fieldPrefixes]; ok {
-		if err := json.Unmarshal([]byte(data), &prefixes); err != nil {
-			return nil, newOperationError("unmarshal", SchemaV2, err)
-		}
-	}
-
-	return &AhoCorasickInfo{
-		Keywords: len(keywords),
-		Nodes:    len(prefixes),
-	}, nil
+	return &AhoCorasickInfo{Keywords: len(snap.Keywords), Nodes: len(snap.Prefixes)}, nil
 }
 
 func (o *v2Operations) suggest(ctx context.Context, input string) ([]string, error) {
@@ -177,15 +166,14 @@ func (o *v2Operations) suggestIndex(ctx context.Context, input string) (map[stri
 
 // --- cache helpers ---
 
-// readKeywords returns the stored keyword list as raw JSON. A collection without
-// one reads as empty.
+// readKeywords returns the stored keyword list as raw JSON.
 //
 // The keywords alone determine the automaton, so reads leave the prefixes and the
 // outputs hash, which together are several times larger, on the server.
 func (o *v2Operations) readKeywords(ctx context.Context) (string, error) {
 	raw, err := o.storage.HGet(ctx, trieKey(o.name), fieldKeywords)
 	if errors.Is(err, redis.Nil) {
-		return emptyKeywordsJSON, nil
+		return emptyKeywordsJSON, requireCollection(ctx, o.storage, o.name)
 	}
 	if err != nil {
 		return "", newRedisError("HGET", trieKey(o.name), err)

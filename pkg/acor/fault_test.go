@@ -4,6 +4,7 @@ package acor
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -232,5 +233,169 @@ func TestPollRecoversLostInvalidation(t *testing.T) {
 			server.HSet(trieKey("faults"), fieldKeywords, `["new"]`, fieldVersion, "123")
 			requireEventually(t, "poll to notice the version", finds(t, ac, "new"))
 		})
+	}
+}
+
+func TestMissingCollectionIsNotEmpty(t *testing.T) {
+	for _, mode := range faultModes {
+		t.Run(mode.name, func(t *testing.T) {
+			server := miniredis.RunT(t)
+			args := mode.args
+			args.InvalidationPollInterval = 20 * time.Millisecond
+			ac := openFaultTest(t, args, server.Addr())
+			if _, err := ac.Add("old"); err != nil {
+				t.Fatal(err)
+			}
+			server.FlushAll()
+
+			requireEventually(t, "reads to report the loss", func() bool {
+				_, err := ac.Find("old new")
+				return errors.Is(err, ErrCollectionMissing)
+			})
+			if _, err := ac.Add("new"); !errors.Is(err, ErrCollectionMissing) {
+				t.Fatalf("Add error = %v, want ErrCollectionMissing", err)
+			}
+			if _, err := ac.RemoveMany([]string{"old"}, &BatchOptions{Mode: BatchModeTransactional}); !errors.Is(err, ErrCollectionMissing) {
+				t.Fatalf("RemoveMany error = %v, want ErrCollectionMissing", err)
+			}
+			if keys := server.Keys(); len(keys) != 0 {
+				t.Fatalf("a failed write created %v", keys)
+			}
+
+			// Flush is the explicit way to accept the loss.
+			if err := ac.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ac.Add("new"); err != nil {
+				t.Fatal(err)
+			}
+			requireEventually(t, "the new keyword", finds(t, ac, "new"))
+		})
+	}
+}
+
+func TestVersionedOpenRefusesPartialLoss(t *testing.T) {
+	for _, lost := range [][]string{{"meta"}, {"meta", "active"}, {"meta", "generations"}} {
+		server := miniredis.RunT(t)
+		v := openV3Test(t, server, "partial")
+		r, err := v.Add(t.Context(), v.Status().ServingVersion, "kept")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range lost {
+			server.Del(v.key(key))
+		}
+		_, err = OpenVersioned(t.Context(), &VersionedOptions{Redis: AhoCorasickArgs{Addr: server.Addr(), Name: "partial"}})
+		if !errors.Is(err, ErrVersionedCorrupt) {
+			t.Fatalf("open without %v = %v, want ErrVersionedCorrupt", lost, err)
+		}
+		if active, err := server.Get(v.key("active")); err == nil && active != string(r.Version) {
+			t.Fatalf("open without %v replaced the active version", lost)
+		}
+	}
+}
+
+func TestDeadlineInterruptsUnresponsiveRedis(t *testing.T) {
+	const deadline, limit = 100 * time.Millisecond, 2 * time.Second
+	within := func(t *testing.T, call func(ctx context.Context) error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), deadline)
+		defer cancel()
+		start := time.Now()
+		if err := call(ctx); err == nil {
+			t.Fatal("a call without a reply succeeded")
+		}
+		if took := time.Since(start); took > limit {
+			t.Fatalf("a %v deadline took %v", deadline, took)
+		}
+	}
+	t.Run("find", func(t *testing.T) {
+		proxy := newFaultProxy(t, miniredis.RunT(t).Addr())
+		ac := openFaultTest(t, AhoCorasickArgs{}, proxy.addr)
+		proxy.mute.Store(true)
+		within(t, func(ctx context.Context) error { _, err := ac.FindContext(ctx, "old"); return err })
+	})
+	for _, mode := range faultModes[1:] {
+		t.Run("create/"+mode.name, func(t *testing.T) {
+			proxy := newFaultProxy(t, miniredis.RunT(t).Addr())
+			hook := func(req []byte) bool {
+				if isCommand(req, "subscribe") {
+					proxy.mute.Store(true)
+				}
+				return false
+			}
+			proxy.onRequest.Store(&hook)
+			args := mode.args
+			args.Addr, args.Name = proxy.addr, "faults"
+			within(t, func(ctx context.Context) error {
+				ac, err := CreateContext(ctx, &args)
+				if err == nil {
+					_ = ac.Close()
+				}
+				return err
+			})
+		})
+	}
+}
+
+// invalidateEachRead stands in for peers that write faster than a reload finishes.
+type invalidateEachRead struct {
+	kvStorage
+	stale func()
+}
+
+func (s *invalidateEachRead) HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error) {
+	data, err := s.kvStorage.HMGet(ctx, key, fields...)
+	s.stale()
+	return data, err
+}
+
+func TestPresetReadsFinishDuringConstantWrites(t *testing.T) {
+	ac := newTestPresetRedis(t, PresetBalanced)
+	if _, err := ac.Add("old"); err != nil {
+		t.Fatal(err)
+	}
+	rb := ac.ops.(*redisBackedAC)
+	rb.storage = &invalidateEachRead{rb.storage, rb.markStale}
+	rb.markStale()
+	for range 3 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		got, err := ac.FindContext(ctx, "old")
+		cancel()
+		if err != nil || !slices.Equal(got, []string{"old"}) {
+			t.Fatalf("Find = %v, %v, want [old]", got, err)
+		}
+	}
+}
+
+// A call made after an invalidation must not share a reload that read Redis before it.
+func TestPresetReadAfterInvalidationWaitsForFreshData(t *testing.T) {
+	ac := newTestPresetRedis(t, PresetBalanced)
+	if _, err := ac.Add("old"); err != nil {
+		t.Fatal(err)
+	}
+	rb, held := holdPreset(t, ac)
+	early := startPresetRead(ac, t.Context())
+	<-held.started
+	if err := rb.redisClient.HSet(t.Context(), trieKey(rb.name), fieldKeywords, `["new"]`, fieldVersion, "123").Err(); err != nil {
+		t.Fatal(err)
+	}
+	rb.markStale()
+	type reply struct {
+		found []string
+		err   error
+	}
+	late := make(chan reply, 1)
+	go func() {
+		found, err := ac.Find("old new")
+		late <- reply{found, err}
+	}()
+	awaitPresetWaiters(t, rb)
+	close(held.release)
+	if err := awaitPresetError(t, early); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-late; got.err != nil || !slices.Equal(got.found, []string{"new"}) {
+		t.Fatalf("late Find = %v, %v, want [new]", got.found, got.err)
 	}
 }

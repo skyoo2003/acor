@@ -53,12 +53,15 @@ type redisBackedAC struct {
 	closed     int32
 }
 
-// presetReload is protected by mu; closing done publishes err to its waiters.
+// presetReload is protected by mu; closing done publishes engine and err to its waiters.
 type presetReload struct {
 	done    chan struct{}
 	cancel  context.CancelFunc
 	waiters int
-	err     error
+	// generation was current when the job started, before it read Redis.
+	generation uint64
+	engine     *matchengine.Engine
+	err        error
 }
 
 // newRedisBacked creates a Redis-backed Aho-Corasick engine. It loads the
@@ -97,10 +100,8 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 
 	storage := newRedisStorage(redisClient)
 	// Background, not ctx: ctx is the construction context (see CreateContext) and
-	// may be request-scoped, while acCtx drives the subscribe, listener, and poller
-	// until Close. Deriving it from ctx would stop them the moment the caller's
-	// request ended. initTrie and reloadFromRedis below still take ctx, so
-	// construction honors its deadline for everything except the subscribe.
+	// may be request-scoped, while acCtx drives the listener and poller until Close.
+	// Deriving it from ctx would stop them the moment the caller's request ended.
 	acCtx, acCancel := context.WithCancel(context.Background())
 
 	ac := &redisBackedAC{
@@ -128,13 +129,13 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 		}
 	}
 
-	if err := ac.reloadFromRedis(ctx); err != nil {
+	if _, err := ac.reloadFromRedis(ctx, ac.generation); err != nil {
 		acCancel()
 		_ = storage.Close()
 		return nil, err
 	}
 
-	if err := ac.startListener(); err != nil {
+	if err := ac.startListener(ctx); err != nil {
 		acCancel()
 		_ = storage.Close()
 		return nil, fmt.Errorf("pub/sub setup failed: %w", err)
@@ -200,50 +201,37 @@ func (ac *redisBackedAC) loadEngine(ctx context.Context) (*matchengine.Engine, e
 		ac.stats.hit()
 		return e, nil
 	}
-	if err := ac.awaitReload(ctx); err != nil {
-		return nil, err
-	}
-	ac.mu.RLock()
-	e := ac.engine
-	ac.mu.RUnlock()
-	return e, nil
+	return ac.awaitReload(ctx)
 }
 
-// reloadFromRedis fetches and builds outside the state lock. A local write or
-// invalidation during either phase makes the snapshot ineligible for installation.
-func (ac *redisBackedAC) reloadFromRedis(ctx context.Context) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		ac.mu.RLock()
-		generation := ac.generation
-		ac.mu.RUnlock()
-		snap, err := readKeywordSnapshot(ctx, ac.storage, ac.name)
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		keywords, engine := ac.prepareSnapshot(snap)
-		ac.mu.Lock()
-		if err := ctx.Err(); err != nil {
-			ac.mu.Unlock()
-			return err
-		}
-		if ac.generation != generation {
-			ac.mu.Unlock()
-			continue
-		}
+// reloadFromRedis fetches and builds outside the state lock. A local write or an
+// invalidation since generation makes the engine ineligible for later calls, so it is
+// then returned without being installed.
+func (ac *redisBackedAC) reloadFromRedis(ctx context.Context, generation uint64) (*matchengine.Engine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	snap, err := readKeywordSnapshot(ctx, ac.storage, ac.name)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	keywords, engine := ac.prepareSnapshot(snap)
+	ac.mu.Lock()
+	defer ac.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if ac.generation == generation {
 		ac.engine = engine
 		ac.keywordSet = keywords
 		ac.localVersion = snap.Version
 		ac.serving.Store(engine)
 		ac.generation++
-		ac.mu.Unlock()
-		return nil
 	}
+	return engine, nil
 }
 
 func (ac *redisBackedAC) markStale() {
@@ -254,30 +242,62 @@ func (ac *redisBackedAC) markStale() {
 }
 
 // awaitReload joins the shared reload, starting it if none is running.
-func (ac *redisBackedAC) awaitReload(ctx context.Context) error {
+//
+// An invalidation during a reload does not restart it, or frequent writes would keep
+// reads waiting forever. Its engine still answers the calls that were made before that
+// invalidation. A later call needs newer data and waits for the next reload, which
+// always starts late enough, so a call waits for two at most.
+func (ac *redisBackedAC) awaitReload(ctx context.Context) (*matchengine.Engine, error) {
 	ac.mu.Lock()
-	if ac.serving.Load() != nil {
-		ac.mu.Unlock()
+	defer ac.mu.Unlock()
+	if e := ac.serving.Load(); e != nil {
 		ac.stats.hit()
-		return nil
+		return e, nil
 	}
 	ac.stats.miss()
+	called := ac.generation
+	for {
+		work := ac.joinReload()
+		ac.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-ac.ctx.Done():
+		case <-work.done:
+		}
+		ac.mu.Lock()
+		ac.leaveReload(work)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := ac.ctx.Err(); err != nil {
+			return nil, err
+		}
+		if work.err != nil {
+			return nil, work.err
+		}
+		if work.generation >= called {
+			return work.engine, nil
+		}
+		if e := ac.serving.Load(); e != nil {
+			return e, nil
+		}
+	}
+}
+
+// joinReload and leaveReload require mu.
+func (ac *redisBackedAC) joinReload() *presetReload {
 	work := ac.reload
 	if work == nil {
 		workCtx, cancel := context.WithCancel(ac.ctx) //nolint:gosec // Ownership transfers to work; completion or the final waiter calls cancel.
-		work = &presetReload{done: make(chan struct{}), cancel: cancel}
+		work = &presetReload{done: make(chan struct{}), cancel: cancel, generation: ac.generation}
 		ac.reload = work
 		go ac.runReload(workCtx, work)
 	}
 	work.waiters++
-	ac.mu.Unlock()
+	return work
+}
 
-	select {
-	case <-ctx.Done():
-	case <-ac.ctx.Done():
-	case <-work.done:
-	}
-	ac.mu.Lock()
+func (ac *redisBackedAC) leaveReload(work *presetReload) {
 	work.waiters--
 	if work.waiters == 0 {
 		work.cancel()
@@ -285,24 +305,16 @@ func (ac *redisBackedAC) awaitReload(ctx context.Context) error {
 			ac.reload = nil
 		}
 	}
-	ac.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := ac.ctx.Err(); err != nil {
-		return err
-	}
-	return work.err
 }
 
 func (ac *redisBackedAC) runReload(ctx context.Context, work *presetReload) {
-	err := ac.reloadFromRedis(ctx)
+	engine, err := ac.reloadFromRedis(ctx, work.generation)
 	ac.mu.Lock()
 	defer ac.mu.Unlock()
 	if err != nil && ctx.Err() == nil {
 		ac.stats.reloadFailure()
 	}
-	work.err = err
+	work.engine, work.err = engine, err
 	if ac.reload == work {
 		ac.reload = nil
 	}
@@ -321,14 +333,14 @@ const (
 	publishRetryBackoff  = 10 * time.Millisecond
 )
 
-func (ac *redisBackedAC) startListener() error {
+func (ac *redisBackedAC) startListener(ctx context.Context) error {
 	ac.stopCh = make(chan struct{})
 
 	// Bind the counters once, as AhoCorasick.startCacheListener does: the callback
 	// runs on its own goroutine, so reading the field live would race anything that
 	// reassigns it (the stats benchmark switches recording off that way).
 	stats := ac.stats
-	pubsub, err := subscribeInvalidations(ac.ctx, ac.storage, ac.name, ac.stopCh, func(payload string) {
+	pubsub, err := subscribeInvalidations(ctx, ac.ctx, ac.storage, ac.name, ac.stopCh, func(payload string) {
 		ac.handleInvalidation(stats, payload)
 	})
 	if err != nil {

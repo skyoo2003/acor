@@ -59,7 +59,7 @@ func readTrieSnapshot(ctx context.Context, storage kvStorage, name string) (*tri
 	if err != nil {
 		return nil, newRedisError("HGETALL", trieKey(name), err)
 	}
-	return parseTrieSnapshot(trieData)
+	return checkedTrieSnapshot(ctx, storage, name, trieData)
 }
 
 // readKeywordSnapshot is readTrieSnapshot without the prefixes, the largest field
@@ -69,7 +69,30 @@ func readKeywordSnapshot(ctx context.Context, storage kvStorage, name string) (*
 	if err != nil {
 		return nil, newRedisError("HMGET", trieKey(name), err)
 	}
+	return checkedTrieSnapshot(ctx, storage, name, trieData)
+}
+
+func checkedTrieSnapshot(ctx context.Context, storage kvStorage, name string, trieData map[string]string) (*trieSnapshot, error) {
+	if len(trieData) == 0 {
+		if err := requireCollection(ctx, storage, name); err != nil {
+			return nil, err
+		}
+	}
 	return parseTrieSnapshot(trieData)
+}
+
+// requireCollection decides what a trie read that found nothing means. V1 keywords
+// still waiting for MigrateV1ToV2 make it an empty V2 collection. The trie key is
+// checked again because a migration may have created it since that read.
+func requireCollection(ctx context.Context, storage kvStorage, name string) error {
+	exists, err := storage.Exists(ctx, trieKey(name), keywordKey(name))
+	if err != nil {
+		return newRedisError("EXISTS", trieKey(name), err)
+	}
+	if exists == 0 {
+		return newOperationError("read", SchemaV2, ErrCollectionMissing)
+	}
+	return nil
 }
 
 func parseTrieSnapshot(trieData map[string]string) (*trieSnapshot, error) {

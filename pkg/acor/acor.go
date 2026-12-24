@@ -138,8 +138,10 @@
 //
 // # Thread Safety
 //
-// All operations are safe for concurrent use. V2 schema uses optimistic locking
-// with automatic retries for write operations.
+// All operations except MigrateV1ToV2 and RollbackToV1 are safe for concurrent use.
+// Those two change how the instance itself reads and writes, so nothing else may use
+// the same instance while one runs. Other instances and processes may.
+// V2 schema uses optimistic locking with automatic retries for write operations.
 //
 // # Case-Sensitive Matching
 //
@@ -391,7 +393,8 @@ type AhoCorasickArgs struct {
 // where n is the text length and m is the total match count.
 //
 // Instances are created using Create and should be closed with Close when done.
-// All methods are safe for concurrent use across multiple goroutines.
+// All methods except MigrateV1ToV2 and RollbackToV1 are safe for concurrent use
+// across multiple goroutines.
 type AhoCorasick struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -466,10 +469,12 @@ func Create(args *AhoCorasickArgs) (*AhoCorasick, error) {
 // or expired ctx fails the construction.
 //
 // ctx does not bound the returned instance's lifetime. Background work that must
-// outlive construction — the Pub/Sub subscribe, the invalidation listener, and the
-// version poller — runs on an internal context tied to Close instead, so passing a
-// request-scoped ctx here cannot leave a live instance whose listener has silently
-// stopped. That also means ctx does not bound the subscribe itself.
+// outlive construction — the invalidation listener and the version poller — runs on
+// an internal context tied to Close instead, so passing a request-scoped ctx here
+// cannot leave a live instance whose listener has silently stopped.
+//
+// A deadline interrupts a Redis call that is waiting for a reply. A cancellation
+// without a deadline is noticed only between calls, so ReadTimeout bounds it.
 // Per-operation cancellation is what the *Context methods (FindContext, AddContext,
 // …) are for.
 func CreateContext(ctx context.Context, args *AhoCorasickArgs) (*AhoCorasick, error) {
@@ -609,7 +614,7 @@ func createOriginal(ctx context.Context, args *AhoCorasickArgs) (*AhoCorasick, e
 	}
 
 	if args.EnableCache {
-		if err := ac.startCacheListener(args.InvalidationPollInterval); err != nil {
+		if err := ac.startCacheListener(ctx, args.InvalidationPollInterval); err != nil {
 			ac.cancel()
 			_ = storage.Close()
 			return nil, err

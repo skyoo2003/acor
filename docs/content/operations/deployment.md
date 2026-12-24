@@ -98,5 +98,26 @@ built on `Info()` costs what the dictionary costs.
 
 1. Use the V2 schema for new collections (the default).
 2. Set timeouts and pool size from measurements, not from guesses.
-3. Monitor Redis memory and the [cache counters](../monitoring/).
-4. Call `Close()` on shutdown.
+3. Set `maxmemory-policy` to `noeviction` on the Redis that holds your dictionaries.
+4. Monitor Redis memory and the [cache counters](../monitoring/).
+5. Call `Close()` on shutdown.
+
+### Do not let Redis evict a dictionary
+
+ACOR keys have no expiry, so an `allkeys-*` policy can evict them when memory runs out. The
+`volatile-*` policies and `noeviction` leave them alone.
+
+- On V2, reads and writes then fail with `ErrCollectionMissing`. An `EnableCache` or
+  `Preset` instance notices at its next reload.
+- On V3, opening the collection fails with `ErrVersionedCorrupt`. Processes that are
+  already running keep their last engine.
+- If every key that identifies the collection is gone, the next process to start cannot
+  tell the loss from a new collection and creates an empty one.
+
+### Ring can lose writes
+
+A Ring client moves keys to the remaining shards when a shard stops answering. During that
+time ACOR returns `ErrCollectionMissing` for the collections of the lost shard. If you
+recreate one with `Create` or `Flush`, its writes go to another shard and disappear from
+view when the first shard returns. Use Sentinel or Cluster for a dictionary that you cannot
+rebuild.

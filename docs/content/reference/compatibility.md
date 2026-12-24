@@ -197,6 +197,11 @@ collection as V2, so an unmigrated V1 collection read as empty without an error.
 as read-only V1 — see [Schema V1](../schema-v1/#which-schema-opens). Setting `SchemaVersion`
 to `SchemaV2` keeps the old behavior.
 
+One failure stopped being silent after `v1.8.1`. A V2 collection whose keys had disappeared
+from Redis read as an empty dictionary, and the next `Add` replaced it. Both now return
+`ErrCollectionMissing`. If you delete or expire the keys on purpose, call `Flush` instead, or
+call `Create` again before using the collection.
+
 ## `v2`
 
 A `v2` would ship as `github.com/skyoo2003/acor/v2`, imported as

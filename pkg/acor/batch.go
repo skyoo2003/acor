@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // The per-keyword loop in each of the four batch entry points below is the fallback
@@ -58,9 +59,9 @@ func (ac *AhoCorasick) AddMany(keywords []string, opts *BatchOptions) (*BatchRes
 // then matched both against the single applied keyword and reported two additions
 // for one write.
 //
-// ErrEmptyKeyword is the only error it records, so a transactional caller — which
-// must abort the batch on a blank rather than record it — tests
-// len(result.Failed) > 0 and discards result.
+// ErrEmptyKeyword and ErrInvalidKeyword are the only errors it records. A
+// transactional caller must abort the batch instead, so it returns the first one and
+// discards result.
 func (ac *AhoCorasick) screenBatch(keywords []string, result *BatchResult) (
 	candidates, normalizedKeywords []string) {
 	seen := make(map[string]bool, len(keywords))
@@ -81,6 +82,10 @@ func (ac *AhoCorasick) screenBatch(keywords []string, result *BatchResult) (
 			continue
 		}
 		normalizedKeyword := normalizeKeyword(keyword, ac.caseSensitive)
+		if !utf8.ValidString(normalizedKeyword) {
+			result.Failed = append(result.Failed, KeywordError{Keyword: keyword, Error: ErrInvalidKeyword})
+			continue
+		}
 		if seen[normalizedKeyword] {
 			result.Skipped = append(result.Skipped, keyword)
 			continue
@@ -167,9 +172,9 @@ func (ac *AhoCorasick) addManyTransactional(ctx context.Context, keywords []stri
 	if bp, ok := ac.ops.(batchPlanner); ok {
 		candidates, normalized := ac.screenBatch(keywords, result)
 		if len(result.Failed) > 0 {
-			// Transactional means all-or-nothing, so a blank keyword aborts the
+			// Transactional means all-or-nothing, so a rejected keyword aborts the
 			// batch instead of being recorded alongside successful writes.
-			return nil, ErrEmptyKeyword
+			return nil, result.Failed[0].Error
 		}
 		if len(candidates) == 0 {
 			result.Added = []string{}
@@ -322,8 +327,8 @@ func (ac *AhoCorasick) removeManyTransactional(ctx context.Context, keywords []s
 	if bp, ok := ac.ops.(batchPlanner); ok {
 		candidates, normalized := ac.screenBatch(keywords, result)
 		if len(result.Failed) > 0 {
-			// See addManyTransactional: a blank aborts rather than being recorded.
-			return nil, ErrEmptyKeyword
+			// See addManyTransactional: a rejected keyword aborts the batch.
+			return nil, result.Failed[0].Error
 		}
 		if len(candidates) == 0 {
 			result.Removed = []string{}

@@ -16,6 +16,19 @@ var (
 	// no-op reporting (0, nil), because there is no partial batch to abort. Check the
 	// count rather than errors.Is on those two.
 	ErrEmptyKeyword = errors.New("keyword cannot be empty")
+	// ErrInvalidKeyword is returned when a case-sensitive collection is given a keyword
+	// that is not valid UTF-8. The stored JSON cannot represent one: it would come back
+	// as a different keyword that matches unrelated text. Without CaseSensitive,
+	// lowercasing already replaces invalid bytes with U+FFFD in keywords and text alike.
+	ErrInvalidKeyword = errors.New("keyword is not valid UTF-8")
+	// ErrCollectionMissing is returned by V2 reads and writes when the collection's
+	// data is gone from Redis, through eviction, expiry, or a DEL. Create and Flush
+	// always leave a trie key behind, so its absence is lost data and not an empty
+	// dictionary. Restore the data, or call Flush or Create to start empty.
+	//
+	// It is not returned while V1 keywords exist: a collection opened with SchemaV2
+	// before its migration still reads as empty.
+	ErrCollectionMissing = errors.New("collection data is missing from Redis")
 	// ErrInvalidChunkSize is returned when ParallelOptions.ChunkSize is <= 0.
 	ErrInvalidChunkSize = errors.New("chunk size must be positive")
 	// ErrCacheRequiresV2 is returned when cache is enabled with V1 schema, whether

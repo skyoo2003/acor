@@ -222,7 +222,9 @@ func (v *VersionedCollection) initialize(ctx context.Context) error {
 		return err
 	}
 	const script = `
- if redis.call('EXISTS',KEYS[1])==0 then
+ -- Any survivor means the rest was lost, by eviction for example. Leaving meta
+ -- missing makes HMGET return nils, which the caller reports as corruption.
+ if redis.call('EXISTS',KEYS[1],KEYS[2],KEYS[4])==0 then
  redis.call('HSET',KEYS[1],'id',ARGV[1],'case',ARGV[2],'layout',ARGV[5],'shards',ARGV[6])
  redis.call('SET',KEYS[2],ARGV[3])
  redis.call('SET',KEYS[3],ARGV[4])
