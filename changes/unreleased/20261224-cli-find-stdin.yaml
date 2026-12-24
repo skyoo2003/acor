@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`acor find`, `find-index`, `find-set`, `find-matches` and `contains` now read the text from stdin when given `-`, instead of searching for a literal `-`.'
+time: 2026-12-24T09:00:03+09:00
+custom:
+  Issue: "291"

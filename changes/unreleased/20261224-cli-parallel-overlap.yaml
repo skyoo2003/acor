@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`acor find-parallel` and `find-index-parallel` no longer miss a keyword longer than `-overlap` that crosses a chunk boundary.'
+time: 2026-12-24T09:00:02+09:00
+custom:
+  Issue: "291"
