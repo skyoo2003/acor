@@ -1,0 +1,5 @@
+kind: Changed
+body: '`acor migrate-rollback` now requires `-force`, because it deletes every keyword added since the migration.'
+time: 2026-12-24T09:00:01+09:00
+custom:
+  Issue: "290"

@@ -26,4 +26,4 @@ An H1, one paragraph, then four H2s in order: `Sub-features`, `How to get to it 
 - [Manage keywords](./manage-keywords.md): add, remove, batches, info, flush.
 - [Match text](./match-text.md): every find variant, suggest, parallel, cache and presets.
 - [Versioned dictionaries](./versioned-dictionary.md): V3 replace, list, diff, copy, prune.
-- [Migrate from V1](./migrate-schema.md): preview, migrate, roll back. **Fails today**; see its gotchas.
+- [Migrate from V1](./migrate-schema.md): read, preview, migrate, roll back.

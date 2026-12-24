@@ -31,7 +31,7 @@ type dictionaryConfig struct {
 }
 
 func dispatchDictionary(connection *acor.AhoCorasickArgs, opts *commandOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if opts.dryRun || opts.keepOldKeys {
+	if opts.dryRun || opts.keepOldKeys || opts.force {
 		_, _ = fmt.Fprintln(stderr, "migration flags do not apply to dictionary")
 		return exitCodeUsage
 	}

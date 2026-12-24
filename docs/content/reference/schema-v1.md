@@ -29,7 +29,36 @@ worth. Compare against [Schema V2](../schema-v2/#against-v1).
 ## Migrating
 
 ```bash
-acor -name mycollection -dry-run migrate    # preview
-acor -name mycollection migrate             # execute
-acor -name mycollection migrate-rollback    # back to V1
+acor -name mycollection -dry-run migrate          # preview
+acor -name mycollection -keep-old-keys migrate    # execute, keeping the V1 keys
+acor -name mycollection -force migrate-rollback   # back to the kept V1 keys
 ```
+
+Without `-keep-old-keys`, `migrate` deletes the V1 keys and there is nothing to roll back
+to. `migrate-rollback` deletes every keyword added since the migration, so it refuses to run
+without `-force`.
+
+## Which schema opens
+
+With `SchemaVersion` unset, `Create` and every CLI command look at the stored keys:
+
+| `{name}:trie` | `{name}:keyword` | Opens as |
+|---------------|------------------|----------|
+| Exists, even without keywords | Either | V2 |
+| Missing | Exists | V1, read-only |
+| Missing | Missing | New V2 collection |
+
+On a collection that opens as V1, `EnableCache` fails with `ErrCacheRequiresV2` and a preset
+fails with `ErrPresetRequiresV2`. Set `SchemaVersion` to `SchemaV1` or `SchemaV2` to skip the
+check.
+
+Restart long-running instances after migrating. An instance that opened the collection as V1
+by this check returns `ErrAlreadyV2` from reads, `Suggest`, `Info`, and `Flush` once another
+process has migrated it. That safeguard costs one extra round trip per read.
+
+## Kept V1 keys and `Flush`
+
+`Flush` on a V2 collection does not delete V1 keys kept by `-keep-old-keys`. They stay hidden,
+but running `migrate` again while the V2 collection is empty brings the old keywords back. If
+V2 has keywords, `migrate` refuses with `ErrAlreadyV2` and reports how many V1 keywords
+remain; it does not merge them.

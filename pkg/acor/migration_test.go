@@ -303,9 +303,8 @@ func TestStalledMigrationKeepsAnotherOwnersLock(t *testing.T) {
 	}
 }
 
-// Every command of the CLI opens a collection with the default schema, so opening
-// V1 data that way must neither hide it from a migration nor write to it.
-func TestMigrateV1DataOpenedWithDefaultSchema(t *testing.T) {
+// Opening V1 data as V2 must neither hide it from a migration nor write to it.
+func TestMigrateV1DataOpenedAsV2(t *testing.T) {
 	for name, placeholder := range map[string]bool{"untouched": false, "empty V2 trie left by an older release": true} {
 		t.Run(name, func(t *testing.T) {
 			server := miniredis.RunT(t)
@@ -316,7 +315,7 @@ func TestMigrateV1DataOpenedWithDefaultSchema(t *testing.T) {
 				server.HSet("{stalled}:trie", "version", "1", "keywords", "[]", "prefixes", `[""]`)
 			}
 			before := server.Dump()
-			ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled", EnableCache: true})
+			ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled", SchemaVersion: SchemaV2, EnableCache: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -349,7 +348,7 @@ func TestMigrateKeepsExistingV2Keywords(t *testing.T) {
 	if _, err := v1Writable(t, openV1Migration(t, server)).Add("he"); err != nil {
 		t.Fatal(err)
 	}
-	ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled"})
+	ac, err := Create(&AhoCorasickArgs{Addr: server.Addr(), Name: "stalled", SchemaVersion: SchemaV2})
 	if err != nil {
 		t.Fatal(err)
 	}

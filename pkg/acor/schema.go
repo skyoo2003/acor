@@ -2,6 +2,13 @@
 
 package acor
 
+import (
+	"context"
+	"fmt"
+
+	redis "github.com/redis/go-redis/v9"
+)
+
 // Schema version constants define the storage format used by the automaton.
 const (
 	// SchemaV1 represents the legacy V1 schema version.
@@ -18,11 +25,11 @@ const (
 	//
 	// It gains no features either: Preset engines and EnableCache both require V2.
 	//
-	// Deprecated: use SchemaV2 (the default) and migrate existing collections with
+	// Deprecated: use SchemaV2 and migrate existing collections with
 	// MigrateV1ToV2. The read path stays for the whole v1 line and is removed no
 	// earlier than v2.
 	SchemaV1 = 1
-	// SchemaV2 represents the current V2 schema version (default).
+	// SchemaV2 represents the current V2 schema version, used for new collections.
 	// V2 consolidates the whole collection into a fixed set of Redis keys, written
 	// as JSON through Lua scripts, so the key count no longer grows with the
 	// dictionary. Recommended for every use case.
@@ -34,6 +41,31 @@ const (
 	// budget on three and expect to see fewer.
 	SchemaV2 = 2
 )
+
+// detectSchema reports which schema the collection is stored in, and whether it is
+// new and still needs initializing. An existing V2 trie wins even without keywords:
+// V1 keys kept by a migration must not come back once V2 has been emptied.
+//
+// Both keys are read in one transaction. Read apart, a migration finishing in
+// between would make a collection look new, and initializing it would erase it.
+func detectSchema(ctx context.Context, client redis.UniversalClient, name string) (schema int, isNew bool, err error) {
+	var trie, keywords *redis.IntCmd
+	_, err = client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		trie = pipe.Exists(ctx, trieKey(name))
+		keywords = pipe.Exists(ctx, keywordKey(name))
+		return nil
+	})
+	switch {
+	case err != nil:
+		return 0, false, fmt.Errorf("failed to detect schema: %w", err)
+	case trie.Val() != 0:
+		return SchemaV2, false, nil
+	case keywords.Val() != 0:
+		return SchemaV1, false, nil
+	default:
+		return SchemaV2, true, nil
+	}
+}
 
 // MigrationOptions configures the V1 to V2 migration behavior.
 // Use with MigrateV1ToV2 to upgrade legacy collections to the optimized schema.

@@ -28,6 +28,26 @@ type v1Operations struct {
 	caseSensitive   bool
 	rollbackTimeout time.Duration
 	engines         engineMemo
+	// detected is set when Create chose V1 because of the stored keys, not because
+	// the caller asked for it.
+	detected bool
+}
+
+// checkNotMigrated fails a detected instance whose collection has since moved to V2,
+// where the V1 keys are gone or outdated. Reads call it after reading, so a migration
+// that commits first is always seen.
+func (o *v1Operations) checkNotMigrated(ctx context.Context) error {
+	if !o.detected {
+		return nil
+	}
+	exists, err := o.storage.Exists(ctx, trieKey(o.name))
+	if err != nil {
+		return newRedisError("EXISTS", trieKey(o.name), err)
+	}
+	if exists != 0 {
+		return fmt.Errorf("%w; this instance opened it as V1, create a new one", ErrAlreadyV2)
+	}
+	return nil
 }
 
 // engineForKeywords returns the automaton for kws, rebuilding only when the set
@@ -108,6 +128,9 @@ func (o *v1Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 	if err != nil {
 		return nil, newRedisError("SMEMBERS", keywordKey(o.name), err)
 	}
+	if err := o.checkNotMigrated(ctx); err != nil {
+		return nil, err
+	}
 	return o.engines.engineForKeywords(kws), nil
 }
 
@@ -118,6 +141,10 @@ func (o *v1Operations) flush(_ context.Context) error {
 	flushCtx, cancel := context.WithTimeout(context.Background(), o.rollbackTimeout)
 	defer cancel()
 	ctx := flushCtx
+
+	if err := o.checkNotMigrated(ctx); err != nil {
+		return err
+	}
 
 	kKey := keywordKey(o.name)
 	pKey := prefixKey(o.name)
@@ -181,6 +208,10 @@ func (o *v1Operations) info(ctx context.Context) (*AhoCorasickInfo, error) {
 	}
 	o.logger.Println(fmt.Sprintf("Info() > ZCARD Key(%s) : Count(%d)", nKey, nCount))
 
+	if err := o.checkNotMigrated(ctx); err != nil {
+		return nil, err
+	}
+
 	return &AhoCorasickInfo{
 		Keywords: int(kCount),
 		Nodes:    int(nCount),
@@ -204,7 +235,7 @@ func (o *v1Operations) suggest(ctx context.Context, input string) ([]string, err
 	pKey := prefixKey(o.name)
 	pZRank, err := o.storage.ZRank(ctx, pKey, input)
 	if errors.Is(err, redis.Nil) {
-		return results, nil
+		return results, o.checkNotMigrated(ctx)
 	}
 	if err != nil {
 		return nil, newRedisError("ZRANK", pKey, err)
@@ -234,7 +265,7 @@ func (o *v1Operations) suggest(ctx context.Context, input string) ([]string, err
 		}
 	}
 
-	return results, nil
+	return results, o.checkNotMigrated(ctx)
 }
 
 func (o *v1Operations) suggestIndex(ctx context.Context, input string) (map[string][]int, error) {

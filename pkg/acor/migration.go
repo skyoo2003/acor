@@ -14,7 +14,12 @@ import (
 
 var (
 	// ErrAlreadyV2 is returned when attempting to migrate a collection that is
-	// already using the V2 schema.
+	// already using the V2 schema. The error MigrateV1ToV2 returns also names any V1
+	// keywords stored next to the V2 data, so compare with errors.Is.
+	//
+	// An instance that detected V1 by itself (see AhoCorasickArgs.SchemaVersion) also
+	// returns it from reads, Suggest, Info and Flush once another process has migrated
+	// the collection.
 	ErrAlreadyV2 = errors.New("collection is already on V2 schema")
 	// ErrNoDataToMigrate is returned when no V1 data is found to migrate.
 	// This typically means the collection doesn't exist or was created with V2.
@@ -74,22 +79,31 @@ func (ac *AhoCorasick) releaseMigrationLock(owner string) error {
 	return nil
 }
 
-// alreadyV2 reports whether V2 data stands in the way of a migration. A V2 trie
-// without keywords does not when V1 keywords exist: releases up to v1.7.0 created
-// one whenever a V1 collection was opened with the default schema.
-func (ac *AhoCorasick) alreadyV2(client redis.Cmdable) (bool, error) {
+// checkNotV2 returns ErrAlreadyV2 when V2 data stands in the way of a migration. A V2
+// trie without keywords does not when V1 keywords exist: releases up to v1.7.0
+// created one whenever a V1 collection was opened with the default schema.
+func (ac *AhoCorasick) checkNotV2(client redis.Cmdable) error {
 	trie, err := client.HGetAll(ac.ctx, trieKey(ac.name)).Result()
-	if err != nil || len(trie) == 0 {
-		return false, err
+	if err != nil {
+		return fmt.Errorf("failed to check V2 keys: %w", err)
+	}
+	if len(trie) == 0 {
+		return nil
+	}
+	v1Keywords, err := client.SCard(ac.ctx, keywordKey(ac.name)).Result()
+	if err != nil {
+		return fmt.Errorf("failed to check V1 keys: %w", err)
+	}
+	if v1Keywords == 0 {
+		return ErrAlreadyV2
 	}
 	if data, ok := trie[fieldKeywords]; ok {
 		var keywords []string
 		if json.Unmarshal([]byte(data), &keywords) != nil || len(keywords) > 0 {
-			return true, nil
+			return fmt.Errorf("%w; %d keyword(s) also remain in its V1 keys, which V2 does not read", ErrAlreadyV2, v1Keywords)
 		}
 	}
-	v1Exists, err := client.Exists(ac.ctx, keywordKey(ac.name)).Result()
-	return v1Exists == 0, err
+	return nil
 }
 
 // commitMigration runs swap only while owner still holds the lock and no V2 keywords
@@ -98,12 +112,8 @@ func (ac *AhoCorasick) alreadyV2(client redis.Cmdable) (bool, error) {
 func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) error) error {
 	lockKey, tKey := ac.migrationLockKey(), trieKey(ac.name)
 	err := ac.redisClient.Watch(ac.ctx, func(tx *redis.Tx) error {
-		migrated, err := ac.alreadyV2(tx)
-		if err != nil {
+		if err := ac.checkNotV2(tx); err != nil {
 			return err
-		}
-		if migrated {
-			return ErrAlreadyV2
 		}
 		current, err := tx.Get(ac.ctx, lockKey).Result()
 		if err != nil && !errors.Is(err, redis.Nil) {
@@ -138,9 +148,10 @@ func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) 
 // longer changes nothing if the lock is gone when it commits: it returns
 // ErrMigrationInProg, or ErrAlreadyV2 if another migration finished first.
 //
-// It returns ErrAlreadyV2 when V2 keywords exist. An empty V2 collection next to
-// V1 keywords is replaced, so an instance opened with the default schema can
-// migrate too.
+// It returns ErrAlreadyV2 when V2 keywords exist, naming how many V1 keywords remain
+// next to them. They are not merged, because they may be keys an earlier migration
+// kept on purpose. An empty V2 collection next to V1 keywords is replaced, so
+// migrating again after KeepOldKeys and Flush brings the old keywords back.
 //
 // On success the instance switches to V2 operations and becomes writable, since
 // the read-only rule is V1's. It runs uncached: EnableCache is refused on a V1
@@ -194,12 +205,8 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 		DryRun:     opts.DryRun,
 	}
 
-	migrated, err := ac.alreadyV2(ac.redisClient)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check V2 keys: %w", err)
-	}
-	if migrated {
-		return nil, ErrAlreadyV2
+	if v2Err := ac.checkNotV2(ac.redisClient); v2Err != nil {
+		return nil, v2Err
 	}
 
 	prefixExists, err := ac.redisClient.Exists(ac.ctx, prefixKey(ac.name)).Result()
@@ -457,7 +464,7 @@ func (ac *AhoCorasick) RollbackToV1() error {
 	// and clear the cache.
 	ac.stopCacheListener()
 	ac.cache = nil
-	ac.ops = ac.newV1Ops()
+	ac.ops = ac.newV1Ops(false)
 
 	return nil
 }
