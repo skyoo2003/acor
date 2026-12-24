@@ -27,11 +27,11 @@ func newTestPresetRedis(t *testing.T, preset Preset) *AhoCorasick {
 }
 
 // TestPresetSingleWriteKeepsPeerKeyword pins the invariant applyCommittedWrite
-// documents, on the single-keyword path: a local write clears the stale flag, so
-// the engine it leaves behind must come from the committed snapshot and not from
+// documents, on the single-keyword path: a local write leaves its engine serving, so
+// that engine must come from the committed snapshot and not from
 // the incrementally maintained keyword set, which can be missing a keyword a peer
 // wrote. Rebuilding from the local set drops that keyword from local reads with
-// nothing left to restore it — stale is now false and the version matches.
+// nothing left to restore it, because the engine looks current and the version matches.
 func TestPresetSingleWriteKeepsPeerKeyword(t *testing.T) {
 	mr := miniredis.RunT(t)
 	args := &AhoCorasickArgs{Addr: mr.Addr(), Name: t.Name(), Preset: PresetBalanced}
@@ -60,7 +60,7 @@ func TestPresetSingleWriteKeepsPeerKeyword(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		rb.mu.RLock()
-		stale := rb.stale
+		stale := rb.serving.Load() == nil
 		rb.mu.RUnlock()
 		if stale {
 			break

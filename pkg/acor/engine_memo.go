@@ -11,8 +11,7 @@ import (
 
 // engineMemo holds the automaton last built for a collection, so repeated
 // searches over unchanged data skip the O(keywords) rebuild. Both schemas use
-// it: V1 keys on the keyword set from SMEMBERS, V2 on the outputs map from its
-// trie fetch.
+// it: V1 keys on the keyword set from SMEMBERS, V2 on its stored keyword list.
 //
 // It does not remove the read that checks Redis for changes — freshness still
 // costs a round trip. It removes only the rebuild that a read repeats when
@@ -63,19 +62,7 @@ func digestKeywords(kws []string) uint64 {
 	return digest
 }
 
-// digestRawOutputs fingerprints the V2 outputs hash exactly as Redis returned
-// it, before any JSON is parsed. Digesting the raw payload is what lets a hit
-// skip the per-state unmarshal, which costs more than the automaton build it
-// feeds. Map iteration order is random, so entries are summed rather than
-// combined in sequence.
-//
-// Over-sensitivity here would cost at most one extra rebuild; under-sensitivity
-// would serve a stale automaton, which is not a trade worth making.
-func digestRawOutputs(raw map[string]string) uint64 {
-	var digest uint64
-	for state, jsonArr := range raw {
-		digest += maphash.String(engineDigestSeed, state)
-		digest += maphash.String(engineDigestSeed, jsonArr)
-	}
-	return digest
-}
+// digestRaw fingerprints the V2 keyword list exactly as Redis returned it.
+// Digesting the raw payload is what lets a hit skip the unmarshal as well as the
+// automaton build.
+func digestRaw(raw string) uint64 { return maphash.String(engineDigestSeed, raw) }

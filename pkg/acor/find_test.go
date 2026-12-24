@@ -279,8 +279,7 @@ func TestIsBoundaryEdgeCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runes := []rune(tt.text)
-			got := isBoundary(runes, tt.idx, tt.boundary)
+			got := isBoundary(tt.text, tt.idx, tt.boundary)
 			if got != tt.want {
 				t.Errorf("isBoundary(%q, %d, %v) = %v, want %v", tt.text, tt.idx, tt.boundary, got, tt.want)
 			}

@@ -4,6 +4,9 @@ package engine
 
 import (
 	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -79,11 +82,10 @@ func benchTextDense(n int) string {
 	return sb.String()
 }
 
-// BenchmarkEngineFindSetMillion prices FindSet at the scale the hash-map dedup
-// exists for: past dedupHashMin the bitsets would cost ~262 KB zeroed per
-// matching query, where the maps cost only per unique hit. MemoryEfficient is
-// the preset documented for million-pattern dictionaries, so it is the one
-// measured.
+// BenchmarkEngineFindSetMillion prices FindSet at the scale the collector's hash
+// maps exist for: bitsets would cost ~262 KB zeroed per matching query, where the
+// maps cost only per unique hit. MemoryEfficient is the preset documented for
+// million-pattern dictionaries, so it is the one measured.
 func BenchmarkEngineFindSetMillion(b *testing.B) {
 	kws := make(map[string]struct{}, 1_000_000)
 	for i := 0; i < 1_000_000; i++ {
@@ -156,6 +158,99 @@ func BenchmarkEngineFindSet(b *testing.B) {
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						_ = e.FindSet(txt.text)
+					}
+				})
+			}
+		}
+	}
+}
+
+// benchRandomKeywords builds n distinct keywords with few shared prefixes. The
+// keyword%d dictionaries above share one prefix and hide the cost of packing and
+// branching that these expose.
+func benchRandomKeywords(n int, korean bool) map[string]struct{} {
+	rng := rand.New(rand.NewPCG(1, uint64(n))) //nolint:gosec // G404: reproducible benchmark input.
+	m := make(map[string]struct{}, n)
+	for len(m) < n {
+		if korean {
+			word := make([]rune, 2+rng.IntN(5))
+			for i := range word {
+				word[i] = '가' + rune(rng.IntN(1000)) //nolint:gosec // G115: below 1000.
+			}
+			m[string(word)] = struct{}{}
+			continue
+		}
+		word := make([]byte, 4+rng.IntN(9))
+		for i := range word {
+			word[i] = byte('a' + rng.IntN(26)) //nolint:gosec // G115: below 26.
+		}
+		m[string(word)] = struct{}{}
+	}
+	return m
+}
+
+// BenchmarkEngineBuild prices a full rebuild, which every preset-mode write and
+// every cold V2 read pays. Doubling the keywords should roughly double the time.
+func BenchmarkEngineBuild(b *testing.B) {
+	for _, script := range []string{"latin", "korean"} {
+		for _, n := range []int{1000, 5000, 10000, 20000} {
+			kws := benchRandomKeywords(n, script == "korean")
+			for _, bp := range benchPresets {
+				if bp.preset == PresetSpeed {
+					continue // Its full DFA table is alphabet x states: gigabytes here.
+				}
+				b.Run(fmt.Sprintf("%s/%dkw/%s", script, n, bp.name), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						New(bp.preset).Build(kws)
+					}
+				})
+			}
+		}
+	}
+}
+
+// BenchmarkEngineScanRandom scans 64 KiB with branching dictionaries, where the
+// sparse engine's edge lookups dominate.
+func BenchmarkEngineScanRandom(b *testing.B) {
+	for _, script := range []string{"latin", "korean"} {
+		for _, n := range []int{1000, 100_000} {
+			kws := benchRandomKeywords(n, script == "korean")
+			var sb strings.Builder
+			for kw := range benchRandomKeywords(20_000, script == "korean") {
+				sb.WriteString(kw + " ")
+				if sb.Len() >= 64<<10 {
+					break
+				}
+			}
+			text := sb.String()
+			e := New(PresetMemoryEfficient)
+			e.Build(kws)
+			b.Run(fmt.Sprintf("%s/%dkw", script, n), func(b *testing.B) {
+				b.SetBytes(int64(len(text)))
+				for b.Loop() {
+					e.FindSet(text)
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkEngineFindSetHits varies how much of a large dictionary a text matches,
+// which decides whether hash maps or bitsets dedup cheaper.
+func BenchmarkEngineFindSetHits(b *testing.B) {
+	for _, n := range []int{10_000, 100_000} {
+		kws := benchRandomKeywords(n, false)
+		words := slices.Sorted(maps.Keys(kws))
+		for _, bp := range benchPresets[1:] {
+			e := New(bp.preset)
+			e.Build(kws)
+			for _, hits := range []int{1, 10, 100, 1000} {
+				text := strings.Join(words[:hits], " ")
+				b.Run(fmt.Sprintf("%dkw/%s/%dhits", n, bp.name, hits), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						e.FindSet(text)
 					}
 				})
 			}

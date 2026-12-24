@@ -95,8 +95,8 @@ func (ac *redisBackedAC) removeManyAtomic(ctx context.Context, keywords []string
 //
 // It rebuilds from snap rather than the incrementally maintained keywordSet: that
 // set can be missing a keyword another node wrote, so rebuilding against it while
-// clearing stale drops that write from local reads with nothing left to restore it
-// (stale is false and the version now matches, so neither the listener nor the
+// serving it drops that write from local reads with nothing left to restore it
+// (the engine looks current and the version now matches, so neither the listener nor the
 // poller will re-fetch). snap is authoritative instead — the CAS that just
 // succeeded proves Redis was still at snap's version, and the plan functions
 // already folded this write into snap.Keywords.
@@ -104,7 +104,7 @@ func (ac *redisBackedAC) applyCommittedWrite(snap *trieSnapshot, newVersion int6
 	ac.mu.Lock()
 	ac.generation++
 	generation := ac.generation
-	ac.stale = true
+	ac.serving.Store(nil)
 	ac.mu.Unlock()
 	keywords, engine := ac.prepareSnapshot(snap)
 	ac.mu.Lock()
@@ -116,7 +116,7 @@ func (ac *redisBackedAC) applyCommittedWrite(snap *trieSnapshot, newVersion int6
 	ac.keywordSet = keywords
 	ac.engine = engine
 	ac.localVersion = newVersion
-	ac.stale = false
+	ac.serving.Store(engine)
 }
 
 // --- V2 mode ---

@@ -59,7 +59,20 @@ func readTrieSnapshot(ctx context.Context, storage kvStorage, name string) (*tri
 	if err != nil {
 		return nil, newRedisError("HGETALL", trieKey(name), err)
 	}
+	return parseTrieSnapshot(trieData)
+}
 
+// readKeywordSnapshot is readTrieSnapshot without the prefixes, the largest field
+// and one only writes need.
+func readKeywordSnapshot(ctx context.Context, storage kvStorage, name string) (*trieSnapshot, error) {
+	trieData, err := storage.HMGet(ctx, trieKey(name), fieldKeywords, fieldVersion)
+	if err != nil {
+		return nil, newRedisError("HMGET", trieKey(name), err)
+	}
+	return parseTrieSnapshot(trieData)
+}
+
+func parseTrieSnapshot(trieData map[string]string) (*trieSnapshot, error) {
 	snap := &trieSnapshot{}
 
 	if data, ok := trieData[fieldKeywords]; ok {

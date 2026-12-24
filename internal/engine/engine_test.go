@@ -211,10 +211,18 @@ func TestEngineEmptyKeywords(t *testing.T) {
 	}
 }
 
-func TestMemoryEfficientBuildsASCIIRootIndex(t *testing.T) {
+func TestMemoryEfficientRootIndex(t *testing.T) {
 	e := newMemEfficientEngine()
-	e.buildFromKeywords(keywordSet("alpha", "한국"))
-	if !e.asciiRoot['a'] || e.asciiRoot['z'] {
-		t.Fatalf("ascii root index = a:%v z:%v, want a:true z:false", e.asciiRoot['a'], e.asciiRoot['z'])
+	e.buildFromKeywords(keywordSet("alpha", "한국", "🦊", "\U0010ffff"))
+	for _, ch := range []rune{'a', '한', '🦊', '\U0010ffff'} {
+		if child := e.trie.root.child(ch); child == 0 || e.trie.label[child] != ch {
+			t.Errorf("root child of %q = %d", ch, child)
+		}
+	}
+	// Same page as a child, no page, past the last page, and not a rune at all.
+	for _, ch := range []rune{'z', '핝', 'あ', 0x110000, -1} {
+		if child := e.trie.root.child(ch); child != 0 {
+			t.Errorf("root child of %#x = %d, want none", ch, child)
+		}
 	}
 }

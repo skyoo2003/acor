@@ -1,0 +1,5 @@
+kind: Changed
+body: '`FindSet` allocates by the number of matches instead of dictionary size: one match in 100,000 keywords allocates 384 B instead of 79 KB. A text with about 100 matches can be up to 20% slower.'
+time: 2026-12-24T17:00:07+09:00
+custom:
+  Issue: "293"

@@ -126,14 +126,7 @@ func (v *VersionedCollection) Reshard(ctx context.Context, expected Version, sha
 // validation, then prepare equivalent chunks in the target layout.
 func (v *VersionedCollection) reshardBuckets(ctx context.Context, old, next *v3Manifest) ([]v3Stage, error) {
 	var stages []v3Stage
-	for i, before := range &old.Buckets {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		words, err := v.bucket(ctx, before)
-		if err != nil {
-			return nil, err
-		}
+	_, err := v.readBuckets(ctx, old.Buckets[:], v3AllBuckets(), func(i int, words []string) {
 		bucket, work := v3Stages(words)
 		if next.global != nil && bucket.Count > 0 {
 			bucket.sharded, bucket.shard = true, uint16(i)%next.global.Layout.ShardCount //nolint:gosec // Bucket index is at most 4095.
@@ -143,8 +136,8 @@ func (v *VersionedCollection) reshardBuckets(ctx context.Context, old, next *v3M
 		}
 		next.Buckets[i] = bucket
 		stages = append(stages, work...)
-	}
-	return stages, nil
+	})
+	return stages, err
 }
 
 func v3ManifestLayout(m *v3Manifest) v3Layout {
@@ -180,17 +173,16 @@ func (v *VersionedCollection) change(ctx context.Context, expected Version, word
 		b := v3BucketNumber(w)
 		buckets[b] = append(buckets[b], w)
 	}
+	affected := make([]int, 0, v3BucketCount)
 	for i, input := range &buckets {
-		if mode != "replace" && len(input) == 0 {
-			continue
+		if mode == "replace" || len(input) != 0 {
+			affected = append(affected, i)
 		}
-		before, readErr := v.bucket(ctx, old.Buckets[i])
-		if readErr != nil {
-			return nil, readErr
-		}
-		after, added, removed := v3Apply(before, input, mode)
+	}
+	_, err = v.readBuckets(ctx, old.Buckets[:], affected, func(i int, before []string) {
+		after, added, removed := v3Apply(before, buckets[i], mode)
 		if added == 0 && removed == 0 {
-			continue
+			return
 		}
 		result.Added += added
 		result.Removed += removed
@@ -205,6 +197,9 @@ func (v *VersionedCollection) change(ctx context.Context, expected Version, word
 		}
 		stages = append(stages, bucketStages...)
 		next.Buckets[i] = b
+	})
+	if err != nil {
+		return nil, err
 	}
 	return v.prepareCommit(ctx, l, &next, result, stages, changedShards, result.Added != 0 || result.Removed != 0)
 }

@@ -2,8 +2,6 @@
 
 package acor
 
-import "strings"
-
 // This file holds the pure, side-effect-free half of a V2 write: given a trie
 // snapshot and one or more keywords, work out the new snapshot and the output
 // lists that changed. Both V2 callers — v2Operations (Redis-resident reads) and
@@ -12,8 +10,8 @@ import "strings"
 //
 // The *Many variants are the primitives and the single-keyword forms wrap them.
 // Planning a batch in one pass is what keeps AddMany linear: every plan call
-// rebuilds the keyword and prefix sets and recomputes outputs for every existing
-// prefix, so doing that per keyword made a batch quadratic.
+// rebuilds the keyword and prefix sets and visits every existing prefix, so doing
+// that per keyword made a batch quadratic.
 
 // planAdd computes the trie mutation for inserting keyword. On success snap is
 // updated in place and outputs maps each state whose output list changed to its
@@ -29,9 +27,9 @@ func planAdd(snap *trieSnapshot, keyword string) (outputs map[string][]string, c
 // actually new; added is empty (and outputs nil) when every keyword was already
 // present, in which case snap is untouched.
 //
-// The result is identical to applying planAdd to each keyword in turn, since the
-// single-keyword path also recomputes every prefix against the final keyword set.
-// Folding N passes into one changes cost, not outcome.
+// The stored result is identical to applying planAdd to each keyword in turn: a
+// state's outputs depend only on the final keyword set, and every state that gains
+// one is rewritten in full. Folding N passes into one changes cost, not outcome.
 func planAddMany(snap *trieSnapshot, keywords []string) (outputs map[string][]string, added []string) {
 	keywordSet := make(map[string]struct{}, len(snap.Keywords)+len(keywords))
 	for _, kw := range snap.Keywords {
@@ -59,17 +57,7 @@ func planAddMany(snap *trieSnapshot, keywords []string) (outputs map[string][]st
 		keywordSet[keyword] = struct{}{}
 		added = append(added, keyword)
 
-		// Ranging a string yields exactly the rune start offsets, so slicing at each
-		// of them (past 0) plus the whole keyword enumerates every prefix. Not
-		// byteOff+utf8.RuneLen(r): invalid UTF-8 decodes to RuneError, whose RuneLen
-		// is 3, which slices past the end of the string and panics.
-		for byteOff := range keyword {
-			if byteOff == 0 {
-				continue
-			}
-			addPrefix(keyword[:byteOff])
-		}
-		addPrefix(keyword)
+		eachPrefix(keyword, addPrefix)
 	}
 	if len(added) == 0 {
 		return nil, nil
@@ -81,10 +69,15 @@ func planAddMany(snap *trieSnapshot, keywords []string) (outputs map[string][]st
 			outputs[prefix] = outs
 		}
 	}
-	// Pre-existing states can gain an output too: a new keyword may be a suffix
-	// of one of them, so every old prefix is recomputed.
+	// Pre-existing states can gain an output too, but only the ones a new keyword
+	// is a suffix of. The rest keep the value already stored, so sending them again
+	// would only lengthen the script, which blocks the whole server.
+	addedSet := make(map[string]struct{}, len(added))
+	for _, keyword := range added {
+		addedSet[keyword] = struct{}{}
+	}
 	for _, prefix := range snap.Prefixes {
-		if prefix == "" {
+		if !hasSuffixIn(prefix, addedSet) {
 			continue
 		}
 		if outs := computeOutputs(prefix, prefixSet, keywordSet); len(outs) > 0 {
@@ -128,27 +121,18 @@ func planRemoveMany(snap *trieSnapshot, keywords []string) (outputs map[string][
 	}
 
 	keywordSet := make(map[string]struct{}, len(newKeywords))
+	prefixSet := make(map[string]struct{}, len(snap.Prefixes))
 	for _, kw := range newKeywords {
 		keywordSet[kw] = struct{}{}
+		eachPrefix(kw, func(prefix string) { prefixSet[prefix] = struct{}{} })
 	}
 
 	// Keep only the prefixes still reachable from a surviving keyword.
 	newPrefixes := []string{""}
 	for _, prefix := range snap.Prefixes {
-		if prefix == "" {
-			continue
+		if _, live := prefixSet[prefix]; live {
+			newPrefixes = append(newPrefixes, prefix)
 		}
-		for kw := range keywordSet {
-			if strings.HasPrefix(kw, prefix) {
-				newPrefixes = append(newPrefixes, prefix)
-				break
-			}
-		}
-	}
-
-	prefixSet := make(map[string]struct{}, len(newPrefixes))
-	for _, p := range newPrefixes {
-		prefixSet[p] = struct{}{}
 	}
 
 	outputs = make(map[string][]string)
@@ -164,6 +148,33 @@ func planRemoveMany(snap *trieSnapshot, keywords []string) (outputs map[string][
 	snap.Keywords = newKeywords
 	snap.Prefixes = newPrefixes
 	return outputs, removed
+}
+
+// eachPrefix calls fn with every nonempty prefix of keyword, shortest first.
+//
+// Ranging a string yields exactly the rune start offsets, so slicing at each of
+// them (past 0) plus the whole keyword enumerates every prefix. Not
+// byteOff+utf8.RuneLen(r): invalid UTF-8 decodes to RuneError, whose RuneLen is 3,
+// which slices past the end of the string and panics.
+func eachPrefix(keyword string, fn func(prefix string)) {
+	for byteOff := range keyword {
+		if byteOff > 0 {
+			fn(keyword[:byteOff])
+		}
+	}
+	if keyword != "" {
+		fn(keyword)
+	}
+}
+
+// hasSuffixIn reports whether state or one of its proper suffixes is in set.
+func hasSuffixIn(state string, set map[string]struct{}) bool {
+	for byteOff := range state {
+		if _, ok := set[state[byteOff:]]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // computeOutputs returns every keyword that ends at state: state itself when it

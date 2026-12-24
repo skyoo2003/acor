@@ -24,11 +24,10 @@ const (
 	// backend keyword filtering and search engines.
 	PresetBalanced
 
-	// PresetMemoryEfficient minimizes memory usage using a map-based sparse
-	// trie with Bloom filter pre-filtering and standard NFA. Best for
-	// large-scale domain blocking, malware signature matching, or any scenario
-	// with millions of patterns.
-	// Trade-off: slower search due to failure link traversal and map lookups.
+	// PresetMemoryEfficient minimizes memory usage using a sparse trie in
+	// contiguous arrays and standard NFA. Best for large-scale domain blocking,
+	// malware signature matching, or any scenario with millions of patterns.
+	// Trade-off: slower search due to failure link traversal and edge lookups.
 	PresetMemoryEfficient
 
 	// PresetDefault is an internal sentinel; not user-selectable.

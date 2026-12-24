@@ -29,6 +29,8 @@ type zMember struct {
 type kvStorage interface {
 	// HGet retrieves one hash field. A missing field returns redis.Nil.
 	HGet(ctx context.Context, key, field string) (string, error)
+	// HMGet retrieves the given hash fields. Missing fields are absent from the map.
+	HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error)
 	// HGetAll retrieves all field-value pairs from a hash.
 	HGetAll(ctx context.Context, key string) (map[string]string, error)
 	// HSet sets multiple field-value pairs in a hash.
@@ -61,23 +63,12 @@ type kvStorage interface {
 	Exists(ctx context.Context, keys ...string) (int64, error)
 	// TxPipelined executes commands in a transaction pipeline.
 	TxPipelined(ctx context.Context, fn func(pipeliner) error) error
-	// Pipeline returns a non-transactional pipeline for batching commands.
-	Pipeline() pipeliner
 	// Publish sends a message to a pub/sub channel.
 	Publish(ctx context.Context, channel string, message interface{}) error
 	// Subscribe subscribes to pub/sub channels and returns a subscription.
 	Subscribe(ctx context.Context, channels ...string) subscription
 	// Close closes the storage connection.
 	Close() error
-}
-
-// stringMapResult represents a deferred string map result from a pipeline
-// HGetAll operation. An interface rather than a concrete type so a pipeliner
-// implementation can return its own deferred result; see kvStorage on why none
-// but the Redis one exists today.
-type stringMapResult interface {
-	// Val returns the map result. Must be called after Exec on the pipeline.
-	Val() map[string]string
 }
 
 // pubSubMessage represents a message received from a pub/sub subscription.
@@ -105,13 +96,8 @@ type pipeliner interface {
 	SAdd(ctx context.Context, key string, members ...interface{}) error
 	// HSet sets hash fields in the pipeline.
 	HSet(ctx context.Context, key string, values ...interface{}) error
-	// HGetAll retrieves all field-value pairs from a hash in the pipeline.
-	// Returns a deferred result that can be read after Exec is called.
-	HGetAll(ctx context.Context, key string) stringMapResult
 	// ZAdd adds sorted set members in the pipeline.
 	ZAdd(ctx context.Context, key string, members ...*zMember) error
 	// Del deletes keys in the pipeline.
 	Del(ctx context.Context, keys ...string) error
-	// Exec executes all commands in the pipeline.
-	Exec(ctx context.Context) error
 }

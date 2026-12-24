@@ -1,0 +1,5 @@
+kind: Changed
+body: 'V2 `Remove` and `Add` plan and send only the outputs that change: `Remove` from a 10,000-keyword collection went from about 6.5 s to under 0.2 s.'
+time: 2026-12-24T17:00:02+09:00
+custom:
+  Issue: "293"

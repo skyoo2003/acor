@@ -240,42 +240,42 @@ func TestNormalizeParallelOptionsZeroWorkers(t *testing.T) {
 }
 
 func TestFindBoundaryLine(t *testing.T) {
-	runes := []rune("hello\nworld")
-	idx := findBoundary(runes, 6, ChunkBoundaryLine, 5)
+	text := "hello\nworld"
+	idx := findBoundary(text, textPos{6, 6}, ChunkBoundaryLine, 5).runes
 	if idx != 6 {
 		t.Errorf("findBoundary(line) = %d, want 6", idx)
 	}
 }
 
 func TestFindBoundarySentence(t *testing.T) {
-	runes := []rune("hello. world")
-	idx := findBoundary(runes, 7, ChunkBoundarySentence, 5)
+	text := "hello. world"
+	idx := findBoundary(text, textPos{7, 7}, ChunkBoundarySentence, 5).runes
 	if idx != 6 {
 		t.Errorf("findBoundary(sentence) = %d, want 6", idx)
 	}
 }
 
 func TestFindBoundaryWord(t *testing.T) {
-	runes := []rune("hello world")
-	idx := findBoundary(runes, 6, ChunkBoundaryWord, 5)
+	text := "hello world"
+	idx := findBoundary(text, textPos{6, 6}, ChunkBoundaryWord, 5).runes
 	if idx != 5 {
 		t.Errorf("findBoundary(word) = %d, want 5", idx)
 	}
 }
 
 func TestFindBoundaryEdgeCases(t *testing.T) {
-	runes := []rune("abcdef")
-	idx := findBoundary(runes, 3, ChunkBoundaryWord, 5)
+	text := "abcdef"
+	idx := findBoundary(text, textPos{3, 3}, ChunkBoundaryWord, 5).runes
 	if idx != 3 {
 		t.Errorf("findBoundary(no match) = %d, want 3 (fallback to target)", idx)
 	}
 }
 
 func TestIsBoundaryOutOfBounds(t *testing.T) {
-	if isBoundary([]rune("a"), 0, ChunkBoundaryWord) {
+	if isBoundary("a", 0, ChunkBoundaryWord) {
 		t.Error("isBoundary at 0 should return false")
 	}
-	if isBoundary([]rune("a"), 1, ChunkBoundaryWord) {
+	if isBoundary("a", 1, ChunkBoundaryWord) {
 		t.Error("isBoundary at len should return false")
 	}
 }

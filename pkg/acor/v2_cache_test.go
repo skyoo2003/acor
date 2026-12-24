@@ -47,7 +47,7 @@ func TestV2PublishInvalidate(t *testing.T) {
 	defer mr.Close()
 
 	cache := &trieCache{}
-	cache.set(map[string][]string{"a": {"a"}})
+	cache.set(buildKeywordEngine([]string{"a"}), 0)
 
 	client := newTestRedisClient(mr.Addr())
 	defer func() { _ = client.Close() }()
@@ -65,42 +65,6 @@ func TestV2PublishInvalidate(t *testing.T) {
 	_, valid := cache.getEngine()
 	if valid {
 		t.Error("cache should be invalid after publishInvalidate")
-	}
-}
-
-func TestV2FetchTrieData(t *testing.T) {
-	mr := miniredis.RunT(t)
-	defer mr.Close()
-
-	client := newTestRedisClient(mr.Addr())
-	defer func() { _ = client.Close() }()
-
-	client.HSet(context.Background(), "{test}:trie", map[string]interface{}{
-		"keywords": `["he","she"]`,
-		"prefixes": `["","h","he","s","sh","she"]`,
-		"version":  "100",
-	})
-	client.HSet(context.Background(), "{test}:outputs", map[string]interface{}{
-		"he":  `["he"]`,
-		"she": `["he","she"]`,
-	})
-
-	ops := &v2Operations{
-		storage: newRedisStorage(client),
-		client:  client,
-		name:    "test",
-		logger:  &testLogger{},
-	}
-
-	prefixes, outputs, err := ops.fetchTrieData(context.Background())
-	if err != nil {
-		t.Fatalf("fetchTrieData() error: %v", err)
-	}
-	if len(prefixes) != 6 {
-		t.Errorf("len(prefixes) = %d, want 6", len(prefixes))
-	}
-	if len(outputs) != 2 {
-		t.Errorf("len(outputs) = %d, want 2", len(outputs))
 	}
 }
 
@@ -129,7 +93,7 @@ func TestV2LoadCache(t *testing.T) {
 		logger:  &testLogger{},
 	}
 
-	if err := ops.loadCache(context.Background()); err != nil {
+	if _, err := ops.loadCache(context.Background()); err != nil {
 		t.Fatalf("loadCache() error: %v", err)
 	}
 
@@ -198,7 +162,7 @@ func TestV2PublishInvalidateWithPublishError(t *testing.T) {
 	mr.Close()
 
 	cache := &trieCache{}
-	cache.set(map[string][]string{"a": {"a"}})
+	cache.set(buildKeywordEngine([]string{"a"}), 0)
 
 	ops := &v2Operations{
 		storage: newRedisStorage(newTestRedisClient("localhost:1")),
@@ -232,7 +196,7 @@ func TestV2LoadCacheError(t *testing.T) {
 
 	mr.Close()
 
-	err := ops.loadCache(context.Background())
+	_, err := ops.loadCache(context.Background())
 	if err == nil {
 		t.Fatal("expected error when Redis is closed")
 	}

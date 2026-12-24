@@ -5,6 +5,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -205,16 +206,20 @@ func TestFindSetSuffixNested(t *testing.T) {
 	}
 }
 
-// TestFindSetHashDedupFallback pins the collector's hash-map representation —
-// the one dictionaries past dedupHashMin get — against the same invariants the
-// bitset path is held to, by lowering the threshold so every dictionary
-// qualifies. Both representations must be interchangeable: same answer, same
-// first-match order, on repeated matches and on suffix-nested chains.
-func TestFindSetHashDedupFallback(t *testing.T) {
-	saved := dedupHashMin
-	dedupHashMin = 1
-	t.Cleanup(func() { dedupHashMin = saved })
+// TestFindSetHashDedup holds the collector's hash maps, and a switch to bitsets in
+// the middle of a scan, to the same invariants as the bitsets small dictionaries
+// start on: same answer, same first-match order, on repeated matches and on
+// suffix-nested chains.
+func TestFindSetHashDedup(t *testing.T) {
+	saved := dedupSlotsPerState
+	t.Cleanup(func() { dedupSlotsPerState = saved })
+	for name, slotsPerState := range map[string]int{"maps": 0, "switching": 10} {
+		dedupSlotsPerState = slotsPerState
+		t.Run(name, testFindSetDedup)
+	}
+}
 
+func testFindSetDedup(t *testing.T) {
 	for _, n := range []int{1, 33, 128} {
 		kws := make(map[string]struct{}, n)
 		var text string
@@ -336,6 +341,36 @@ func TestFindMatches_Empty(t *testing.T) {
 		e.Build(keywordSet())
 		if got := collectMatches(e, "anything"); len(got) != 0 {
 			t.Errorf("preset %v: empty automaton FindMatches = %v, want none", p, got)
+		}
+	}
+}
+
+// Large random dictionaries give nodes many children and long failure chains,
+// which the hand-written cases above do not, and where each preset looks an edge
+// up differently.
+func TestPresetsAgreeOnRandomDictionaries(t *testing.T) {
+	for _, korean := range []bool{false, true} {
+		kws := benchRandomKeywords(3000, korean)
+		var sb strings.Builder
+		for kw := range benchRandomKeywords(2000, korean) {
+			sb.WriteString(kw)
+		}
+		for kw := range kws {
+			sb.WriteString(kw)
+			if sb.Len() > 40_000 {
+				break
+			}
+		}
+		text := sb.String()
+		balanced, sparse := New(PresetBalanced), New(PresetMemoryEfficient)
+		balanced.Build(kws)
+		sparse.Build(kws)
+		want := balanced.Find(text)
+		if len(want) < 100 {
+			t.Fatalf("korean=%v: only %d matches, the text exercises nothing", korean, len(want))
+		}
+		if got := sparse.Find(text); !slices.Equal(got, want) {
+			t.Errorf("korean=%v: MemoryEfficient found %d matches, Balanced %d, or in another order", korean, len(got), len(want))
 		}
 	}
 }

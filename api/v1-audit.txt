@@ -7,12 +7,12 @@ const BatchModeTransactional BatchMode	ok	options.go:16; the transactional paths
 const ChunkBoundaryLine ChunkBoundary	ok	parallel.go:81 splits after a newline
 const ChunkBoundarySentence ChunkBoundary	ok	parallel.go:83 requires '.', '!' or '?' followed by a space, matching the doc exactly
 const ChunkBoundaryWord ChunkBoundary	ok	parallel.go:79 splits where a space follows a non-space; zero value, so it is the default as documented
-const DefaultChunkSize = 1000	ok	options.go:47 says characters; splitChunks converts to []rune first and slices by rune index, parallel.go:24-33
+const DefaultChunkSize = 1000	ok	options.go:47 says characters; splitChunks counts ChunkSize runes from each chunk start (textPos.advance in parallel.go)
 const DefaultOverlap = 50	ok	options.go:49; applied as a rune count at parallel.go:53
 const MatchKindLeftmostLongest MatchKind	ok	matches.go:42; leftmostLongest (matches.go:294-318) sorts start ascending then end descending and greedily keeps non-overlapping, which is the documented preference
 const MatchKindOverlapping MatchKind	ok	matches.go:38; zero value, and the unfiltered path at matches.go:129 is the raw automaton output Find returns
 const PresetBalanced Preset	ok	preset.go:28; enginePreset maps it at preset.go:83-84 and presetFromEngine reports it back for None/Balanced/Default at preset.go:105-106, so it is both the documented default and the fallback
-const PresetMemoryEfficient Preset	fixed	preset.go:38 claimed it 'minimizes memory usage' flatly; at 5 keywords Info reports 984 bytes against PresetBalanced's 587, because the per-node map and Bloom cost more than the arrays they replace (internal/engine/engine_map.go:269-272). Now stated as asymptotic, with MemoryBytes flagged as each engine's estimate of its own layout rather than a cross-preset comparison
+const PresetMemoryEfficient Preset	fixed	preset.go:38 claimed it 'minimizes memory usage' flatly; at 5 keywords Info reports 2374 bytes against PresetBalanced's 575, because the paged root index has a fixed cost (rootIndex in internal/engine/engine_sparse.go). Now stated as asymptotic, with MemoryBytes flagged as each engine's estimate of its own layout rather than a cross-preset comparison
 const PresetNone Preset	ok	preset.go:23; acor.go:454 takes the original V1/V2 branch for PresetNone, which is what 'falls through to the Redis-backed mode' describes. Zero value, so an unset Preset lands here
 const PresetSpeed Preset	ok	preset.go:26; internal/engine/engine_flat.go builds the full-DFA flat array whose memory grows with states x alphabet, as the trade-off line says
 const SchemaV1 = 1	fixed	schema.go:24 said 'one per prefix, suffix, output, and node'; keys.go:30-36 gives one sorted set for all prefixes and one for all suffixes, plus a key per output state and per keyword. The read-only claims are correct: v1_ops.go:52,59 refuse writes and flush still works at v1_ops.go:114

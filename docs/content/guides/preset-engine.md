@@ -33,7 +33,7 @@ The preset is fixed at creation. `Info()` reports the resulting `Keywords`, `Nod
 |--------|--------|----------|-------|
 | `PresetSpeed` | Full DFA + flat array trie + compact alphabet map | Packet inspection, high-rate log scanning, latency-critical paths | Memory proportional to states × alphabet size |
 | `PresetBalanced` | Double-Array Trie + Banded DFA + output link compression | General backend filtering, search | Neither extreme |
-| `PresetMemoryEfficient` | Map-based sparse trie + Bloom pre-filter + NFA | Millions of patterns under a memory cap | Slower search: failure-link traversal and map lookups |
+| `PresetMemoryEfficient` | Sparse trie in contiguous arrays + NFA | Millions of patterns under a memory cap | Slower search: failure-link traversal and edge lookups |
 
 **Start with `PresetBalanced`.** Move to `PresetSpeed` when latency is the constraint and
 memory is not; to `PresetMemoryEfficient` when it is the other way round.

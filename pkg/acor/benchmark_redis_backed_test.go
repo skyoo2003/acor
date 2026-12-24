@@ -247,3 +247,23 @@ func BenchmarkMemoryUsage(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkPresetContainsParallel measures what concurrent readers of a warm engine
+// share. The text is short, so time per operation should fall with -cpu.
+func BenchmarkPresetContainsParallel(b *testing.B) {
+	ac, err := Create(&AhoCorasickArgs{Addr: miniredis.RunT(b).Addr(), Name: "bench-contend", Preset: PresetBalanced})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer ac.Close()
+	if _, err := ac.Add("keyword"); err != nil {
+		b.Fatal(err)
+	}
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if _, err := ac.Contains("the quick brown fox jumps over the lazy dog"); err != nil {
+				b.Error(err)
+			}
+		}
+	})
+}

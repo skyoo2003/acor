@@ -29,8 +29,8 @@ Enforced by `TestRTT*` in `pkg/acor/rtt_claims_test.go`; a change fails CI.
 | `Add()`, 5-character keyword | 53 | 2 |
 | `Add()`, 26-character keyword | 507 | 2 |
 
-Both schemas read in one round trip: V1 issues one `SMEMBERS`, V2 pipelines two `HGETALL`
-calls into one trip. V1's cost is on **writes**, where it walks the trie node by node — so
+Both schemas read in one round trip: V1 issues one `SMEMBERS`, V2 one `HGET` of
+its keyword list. V1's cost is on **writes**, where it walks the trie node by node — so
 it grows with the length of the keyword being added, not with the dictionary.
 
 Multi-scan reads cost the same as one `Find()`, and do not grow with chunk count or batch
@@ -59,26 +59,42 @@ ACOR_INTEGRATION_ADDR=localhost:6379 \
 `make bench` runs the full sweep including the miniredis benchmarks — several minutes, and
 its timings are not published (see [Caveats](#caveats)).
 
+The Find tables are the median of three such runs on a laptop that was doing other work,
+so their absolute times run high. The Add and bulk load tables are older, from an idle one.
+
 ### Find, 1000 keywords
 
 | Configuration | ns/op | B/op | allocs/op | vs V1 |
 |---|---|---|---|---|
-| V1 | 129,062 | 39,519 | 1,070 | baseline |
-| V2, no cache | 224,738 | 121,142 | 2,060 | ~1.7x slower |
-| V2 + `EnableCache`, warm | 8,631 | 7,898 | 62 | ~15x faster |
-| `PresetBalanced` | 2,204 | 2,048 | 4 | **~59x faster** |
+| V1 | 370,914 | 38,999 | 1,065 | baseline |
+| V2, no cache | 263,535 | 18,582 | 26 | ~1.4x faster |
+| V2 + `EnableCache`, warm | 13,942 | 4,803 | 17 | ~27x faster |
+| `PresetBalanced` | 4,110 | 2,048 | 4 | **~90x faster** |
 
 ### Find, 100 keywords
 
 | Configuration | ns/op | B/op | allocs/op | vs V1 |
 |---|---|---|---|---|
-| V1 | 91,724 | 8,136 | 158 | baseline |
-| V2, no cache | 79,885 | 11,144 | 219 | ~1.1x faster |
-| V2 + `EnableCache`, warm | 3,120 | 2,857 | 10 | ~29x faster |
-| `PresetBalanced` | 2,214 | 2,048 | 4 | ~41x faster |
+| V1 | 240,195 | 8,001 | 158 | baseline |
+| V2, no cache | 183,819 | 4,033 | 14 | ~1.3x faster |
+| V2 + `EnableCache`, warm | 5,787 | 2,489 | 5 | ~42x faster |
+| `PresetBalanced` | 4,112 | 2,048 | 4 | ~58x faster |
 
-At 100 keywords V1 and V2 are close enough that the winner changes between runs; only the
+At 100 keywords V1 and V2 are close enough that the winner can change between runs; the
 1000-keyword gap is stable.
+
+### Find, 10,000 keywords
+
+V1 is left out because seeding it takes minutes.
+
+| Configuration | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| V2, no cache | 581,786 | 170,405 | 139 |
+| V2 + `EnableCache`, warm | 170,270 | 31,587 | 130 |
+| `PresetBalanced` | 4,354 | 2,048 | 4 |
+
+The `EnableCache` rows include the one load that fills the cache, spread over 200
+iterations. Every later read costs about what a preset read does.
 
 ### Add
 
@@ -108,14 +124,12 @@ from ours is expected; *ratios* differing substantially is worth an issue.
 
 ## What the numbers mean
 
-**V2 without caching is somewhat slower than V1 on reads**, because of payload rather than
-round trips: both cost one trip, but V1's `SMEMBERS` returns just the keyword set while V2
-must read an outputs hash carrying one entry per trie state. Roughly parity at 100
-keywords, ~1.7x at 1000. Both schemas memoize the automaton, so an unchanged collection is
-not re-parsed between reads; uncached V2 was ~9x slower before that memoization, and what
-remains is inherent to reading the whole outputs hash.
+**V2 without caching is about level with V1 at 100 keywords and faster at 1000.** Both
+cost one trip and fetch only the keyword list, which V1 receives as one reply element per
+keyword and V2 as a single string. Both memoize the automaton, so an unchanged collection
+is not parsed again between reads.
 
-**The large read speedups come from caching, not from the schema.** 15x to 59x belongs to
+**The large read speedups come from caching, not from the schema.** 27x to 90x belongs to
 `EnableCache` and the `Preset` engines. Choosing V2 alone does not deliver them.
 
 **V2's unambiguous win is writes** — ~14x on `Add()`, and it is the only schema supporting
@@ -129,8 +143,7 @@ with neither is the one configuration these numbers do not recommend.
 ## Caveats
 
 - Loopback Redis has almost no network latency. Over a real network both schemas still pay
-  one round trip on `Find()`, so V2's larger payload matters more rather than less, and
-  V1's per-node `Add()` cost grows with the added latency.
+  one round trip on `Find()`, so the gap between them narrows, and V1's per-node `Add()` cost grows with the added latency.
 - These figures compare ACOR configurations against each other, not against other
   Aho-Corasick implementations. A single process with a static dictionary is better served
   by an in-memory library; ACOR earns its cost when several instances share one dictionary

@@ -241,6 +241,72 @@ func (s *Snapshot) List(ctx context.Context, cursor string, limit int) (*Diction
 	return p, nil
 }
 func (v *VersionedCollection) bucket(ctx context.Context, b v3Bucket) ([]string, error) {
+	var words []string
+	_, err := v.readBuckets(ctx, []v3Bucket{b}, []int{0}, func(_ int, w []string) { words = w })
+	return words, err
+}
+
+const (
+	// One read deadline covers every reply of a pipeline, so a batch is bounded by
+	// bytes as well as by commands. Chunk sizes are not in the manifest: the first
+	// batch stays small enough to fit even at the chunk target, and each later one
+	// is sized by the largest chunk of the batch before it.
+	v3ReadBytes      = 4 * v3ChunkBytes
+	v3ReadBatchFirst = v3ReadBytes / v3ChunkBytes
+	v3ReadBatch      = 512
+)
+
+// readBuckets passes the verified words of each numbered bucket to visit, in the
+// order given, reading many chunks per round trip. On failure it also returns the
+// number of the bucket that failed. A bucket's chunks are never split across
+// batches, so one with many chunks can exceed the limits on its own.
+func (v *VersionedCollection) readBuckets(ctx context.Context, buckets []v3Bucket, numbers []int,
+	visit func(number int, words []string)) (failed int, err error) {
+	limit := v3ReadBatchFirst
+	for len(numbers) > 0 {
+		if err := ctx.Err(); err != nil {
+			return numbers[0], err
+		}
+		n, chunks := 0, 0
+		for n < len(numbers) && (n == 0 || chunks+len(buckets[numbers[n]].Chunks) <= limit) {
+			chunks += len(buckets[numbers[n]].Chunks)
+			n++
+		}
+		cmds := make([]*redis.StringCmd, 0, chunks)
+		_, err := v.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+			for _, number := range numbers[:n] {
+				for _, hash := range buckets[number].Chunks {
+					cmds = append(cmds, pipe.Get(ctx, v.bucketChunkKey(buckets[number], hash)))
+				}
+			}
+			return nil
+		})
+		// A failed command is reported below with its bucket; this is a pipeline
+		// that failed without marking any.
+		if err != nil && !slices.ContainsFunc(cmds, func(cmd *redis.StringCmd) bool { return cmd.Err() != nil }) {
+			return numbers[0], err
+		}
+		largest := 1
+		for _, cmd := range cmds {
+			largest = max(largest, len(cmd.Val()))
+		}
+		limit = min(max(v3ReadBytes/largest, 1), v3ReadBatch)
+		for _, number := range numbers[:n] {
+			count := len(buckets[number].Chunks)
+			words, err := v3DecodeBucket(buckets[number], cmds[:count])
+			if err != nil {
+				return number, err
+			}
+			visit(number, words)
+			cmds = cmds[count:]
+		}
+		numbers = numbers[n:]
+	}
+	return 0, nil
+}
+
+// v3DecodeBucket verifies the replies for b's chunks and joins their words.
+func v3DecodeBucket(b v3Bucket, chunks []*redis.StringCmd) ([]string, error) {
 	words := make([]string, 0, b.Count)
 	if b.Count == 0 {
 		if len(b.Chunks) != 0 {
@@ -248,8 +314,8 @@ func (v *VersionedCollection) bucket(ctx context.Context, b v3Bucket) ([]string,
 		}
 		return words, nil
 	}
-	for _, h := range b.Chunks {
-		data, err := v.client.Get(ctx, v.bucketChunkKey(b, h)).Bytes()
+	for i, h := range b.Chunks {
+		data, err := chunks[i].Bytes()
 		if err != nil {
 			if b.sharded && errors.Is(err, redis.Nil) {
 				return nil, ErrVersionedCorrupt
@@ -265,11 +331,26 @@ func (v *VersionedCollection) bucket(ctx context.Context, b v3Bucket) ([]string,
 		}
 		words = append(words, part...)
 	}
-	data, _ := json.Marshal(words)
-	if len(words) != b.Count || v3Hash(data) != b.Checksum || !slices.IsSorted(words) {
+	if len(words) != b.Count || !slices.IsSorted(words) {
+		return nil, ErrVersionedCorrupt
+	}
+	// The only chunk of a bucket holds the bytes the bucket checksum covers, and
+	// they were just verified. Several chunks have to be joined to check it.
+	if len(b.Chunks) == 1 && b.Chunks[0] == b.Checksum {
+		return words, nil
+	}
+	if data, _ := json.Marshal(words); v3Hash(data) != b.Checksum {
 		return nil, ErrVersionedCorrupt
 	}
 	return words, nil
+}
+
+func v3AllBuckets() []int {
+	numbers := make([]int, v3BucketCount)
+	for i := range numbers {
+		numbers[i] = i
+	}
+	return numbers
 }
 
 func (v *VersionedCollection) bucketChunkKey(b v3Bucket, hash string) string {
@@ -284,12 +365,10 @@ func (s *Snapshot) all(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	words := make([]string, 0, s.Count())
-	for _, b := range &s.manifest.Buckets {
-		w, err := s.owner.bucket(ctx, b)
-		if err != nil {
-			return nil, err
-		}
+	if _, err := s.owner.readBuckets(ctx, s.manifest.Buckets[:], v3AllBuckets(), func(_ int, w []string) {
 		words = append(words, w...)
+	}); err != nil {
+		return nil, err
 	}
 	if err := s.lease.check(ctx); err != nil {
 		return nil, err
