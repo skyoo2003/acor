@@ -130,9 +130,9 @@ func TestVersionedWholeReadRoundTrips(t *testing.T) {
 func TestVersionedReadBatchBytes(t *testing.T) {
 	ctx := context.Background()
 	v := openV3Test(t, miniredis.RunT(t), "batch-bytes")
-	words := make([]string, 0, 60)
-	for i := range 60 {
-		words = append(words, strings.Repeat(string(rune('a'+i%26)), 300_000+i))
+	words := make([]string, 0, 40)
+	for i := range 40 { // One shared prefix, so that building the engine stays cheap.
+		words = append(words, strings.Repeat("a", 200_000+i))
 	}
 	r, err := v.Replace(ctx, v.Status().ServingVersion, words)
 	if err != nil {
@@ -151,7 +151,7 @@ func TestVersionedReadBatchBytes(t *testing.T) {
 		t.Fatal(len(got), err)
 	}
 	// Batches are sized from the previous one, so a bucket holding two of the
-	// keywords can push one a little past the target; 60 at once would be 18 MB.
+	// keywords can push one a little past the target; 40 at once would be 8 MB.
 	const maxBytes = v3ReadBytes * 3 / 2
 	if trips, largest := hook.trips.Load(), hook.largest.Load(); trips > 15 || largest > maxBytes {
 		t.Fatalf("%d round trips, largest %d bytes, want at most 15 of at most %d", trips, largest, maxBytes)

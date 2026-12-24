@@ -47,11 +47,10 @@ named on the [benchmarks page](../benchmarks/).
 | `Find()` round trips | 1 | 1 |
 | `Add()` round trips | Grows with keyword length: 53 at 5 chars, 507 at 26 | 2 |
 | `Add()` time | baseline | ~14x faster |
-| `Find()` time, no cache | baseline | ~1.7x **slower** at 1000 keywords |
+| `Find()` time, no cache | baseline | ~1.4x faster at 1000 keywords |
 
-**V2's win is writes, not reads.** Both schemas read in one round trip, and uncached V2 is
-slightly slower on `Find()` because it reads an outputs hash with one entry per trie state
-where V1 reads only the keyword set. The large read speedups belong to `EnableCache` and
+**V2's main win is writes.** Both schemas read only the keyword list, in one round trip, so
+uncached reads are close. The large read speedups belong to `EnableCache` and
 the preset engines, not to the schema.
 
 ## Migrating from V1

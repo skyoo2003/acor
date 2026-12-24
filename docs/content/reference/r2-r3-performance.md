@@ -32,6 +32,7 @@ crash evidence.
   dictionary slice and an extra keyword-set map. Nodes keep their only child inline and
   allocate a map only when they branch; BFS uses a compact integer queue; the first-rune
   Bloom filter sizes itself from distinct first runes rather than total keyword count.
+  (Later releases replaced this layout, Bloom filter included, with contiguous arrays.)
 - All three presets check cancellation during insertion, failure-link construction, and
   table filling. Cancellation discards the private candidate with no detached builder
   goroutine left running. Allocations, rune-count calls, and sorting finish before the next

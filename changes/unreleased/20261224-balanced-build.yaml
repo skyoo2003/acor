@@ -1,0 +1,5 @@
+kind: Changed
+body: '`PresetBalanced` builds large dictionaries much faster: 10,000 random Latin keywords took about 11 s and now take about 0.1 s.'
+time: 2026-12-24T17:00:00+09:00
+custom:
+  Issue: "293"
