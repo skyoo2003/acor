@@ -74,18 +74,14 @@ func applyManyAtomic(ctx context.Context, storage kvStorage, client redis.Univer
 func (ac *redisBackedAC) addManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	added, err := applyManyAtomic(ctx, ac.storage, ac.redisClient, ac.name, keywords,
 		false, planAddMany, ac.applyCommittedWrite)
-	if len(added) > 0 {
-		ac.publishInvalidate(ctx)
-	}
+	ac.afterWrite(ctx, len(added), err)
 	return added, err
 }
 
 func (ac *redisBackedAC) removeManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	removed, err := applyManyAtomic(ctx, ac.storage, ac.redisClient, ac.name, keywords,
 		true, planRemoveMany, ac.applyCommittedWrite)
-	if len(removed) > 0 {
-		ac.publishInvalidate(ctx)
-	}
+	ac.afterWrite(ctx, len(removed), err)
 	return removed, err
 }
 
@@ -124,17 +120,13 @@ func (ac *redisBackedAC) applyCommittedWrite(snap *trieSnapshot, newVersion int6
 func (o *v2Operations) addManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	added, err := applyManyAtomic(ctx, o.storage, o.client, o.name, keywords,
 		false, planAddMany, nil)
-	if len(added) > 0 {
-		o.publishInvalidate(ctx)
-	}
+	o.afterWrite(ctx, len(added), err)
 	return added, err
 }
 
 func (o *v2Operations) removeManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	removed, err := applyManyAtomic(ctx, o.storage, o.client, o.name, keywords,
 		true, planRemoveMany, nil)
-	if len(removed) > 0 {
-		o.publishInvalidate(ctx)
-	}
+	o.afterWrite(ctx, len(removed), err)
 	return removed, err
 }

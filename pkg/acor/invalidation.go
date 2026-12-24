@@ -31,6 +31,15 @@ const invalidateIDBytes = 8
 // runs relative to publishInvalidate calls. Every N publishes triggers one O(n) sweep.
 const defaultSelfInvalidationCleanupInterval = 128
 
+// invalidationTimeout bounds how long a write waits to tell its peers.
+const invalidationTimeout = 2 * time.Second
+
+// invalidationContext detaches a publish from the write's own ctx. The write has
+// already committed, so a caller that gives up now must not leave peers stale.
+func invalidationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), invalidationTimeout)
+}
+
 // selfSkipSet remembers the invalidation IDs this process published so the
 // listener can skip the invalidation it already applied locally.
 //
@@ -180,6 +189,25 @@ func foreignInvalidation(payload, name string, skip *selfSkipSet, stats *cacheSt
 		stats.recordInvalidationLag(lag)
 	}
 	return true
+}
+
+// pollEvery calls poll at each interval until stopCh is closed or ctx is canceled.
+// It is the safety net for invalidations Pub/Sub dropped: a poll compares the
+// stored version with the local one, so a later poll and reload can recover. The
+// interval is not a freshness bound during failures.
+func pollEvery(ctx context.Context, stopCh <-chan struct{}, interval time.Duration, poll func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			poll()
+		case <-stopCh:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // subscribeInvalidations subscribes to the collection's invalidation channel and

@@ -4,6 +4,7 @@ package acor
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -11,6 +12,9 @@ import (
 // v2WriteScript commits a planned trie mutation under optimistic locking:
 // it rejects the write (returns 0) when another client has already moved the
 // version on, and otherwise swaps in the new trie fields and output states.
+//
+// go-redis resends a script whose reply was lost. Finding newVersion already stored
+// means this very write committed, so that is a success and not a conflict.
 //
 // Add and remove differ only in whether stale output states must be dropped
 // first: add rewrites the states it touched, remove replaces the whole set.
@@ -28,6 +32,9 @@ var v2WriteScript = redis.NewScript(`
 	local clearOutputs = ARGV[6] == '1'
 
 	local currentVersion = redis.call('HGET', trieKey, 'version')
+	if currentVersion == newVersion then
+		return 1
+	end
 	if currentVersion and currentVersion ~= oldVersion then
 		return 0
 	end
@@ -75,4 +82,33 @@ func runV2Script(ctx context.Context, client redis.UniversalClient, args *v2Scri
 		[]string{args.TrieKey, args.OutputsKey},
 		args.OldVersion, args.NewVersion, args.Keywords,
 		args.Prefixes, args.Outputs, args.ClearOutputs).Int64()
+}
+
+// v2InitScript creates the empty trie unless the collection already exists. One
+// step, because a peer may create the collection and write to it between a check
+// and a separate write. V1 keywords still waiting for MigrateV1ToV2 are left as
+// they are.
+const v2InitScript = `
+	if redis.call('EXISTS', KEYS[1], KEYS[2]) == 0 then
+		redis.call('HSET', KEYS[1], 'keywords', ARGV[1], 'prefixes', ARGV[2], 'version', ARGV[3])
+	end
+	return 1
+`
+
+// initV2Trie checks first so that opening an existing collection stays a plain read.
+func initV2Trie(ctx context.Context, client redis.UniversalClient, name string) error {
+	keys := []string{trieKey(name), keywordKey(name)}
+	exists, err := client.Exists(ctx, keys...).Result()
+	if err != nil {
+		return fmt.Errorf("failed to check trie key: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+	empty := emptyTrieFields()
+	if err := client.Eval(ctx, v2InitScript, keys,
+		empty[fieldKeywords], empty[fieldPrefixes], empty[fieldVersion]).Err(); err != nil {
+		return fmt.Errorf("failed to initialize V2 trie: %w", err)
+	}
+	return nil
 }

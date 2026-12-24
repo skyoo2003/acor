@@ -10,7 +10,7 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-// afterReadHook runs fn once, after the first HGET has its reply.
+// afterReadHook runs fn once, after the first HMGET has its reply.
 type afterReadHook struct {
 	countingHook
 	fn func()
@@ -19,7 +19,7 @@ type afterReadHook struct {
 func (h *afterReadHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		err := next(ctx, cmd)
-		if fn := h.fn; fn != nil && cmd.Name() == "hget" {
+		if fn := h.fn; fn != nil && cmd.Name() == "hmget" {
 			h.fn = nil
 			fn()
 		}

@@ -46,16 +46,17 @@ _ = args
 
 `PoolSize` is the knob for measured connection contention.
 
-## Preset cache looks stale
+## Local copy looks stale
 
-Preset mode reloads through best-effort Pub/Sub, and a disconnected subscriber misses an
-invalidation. In multi-instance deployments, enable polling:
+`Preset` and `EnableCache` reload through best-effort Pub/Sub. A subscriber that
+reconnects reloads by itself, but a message lost on a live connection is not noticed. In
+multi-instance deployments, enable polling:
 
 ```go
 args.InvalidationPollInterval = 30 * time.Second
 ```
 
-Disabled by default, and ignored outside `Preset` mode. **The interval is not a freshness
+Disabled by default, and ignored without `Preset` or `EnableCache`. **The interval is not a freshness
 bound** — recovery needs a successful version poll *and* a successful reload on the next
 search. When updates stay invisible, check `CacheStats().PresetPollFailures` and
 `PresetReloadFailures`; reload errors are returned to searches rather than silently served

@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`Create` no longer erases keywords that another process adds while the same new V2 collection is being initialized.'
+time: 2026-12-25T12:01:00+09:00
+custom:
+  Issue: "296"

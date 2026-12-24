@@ -370,17 +370,19 @@ type AhoCorasickArgs struct {
 	// When unset (zero), the original Aho-Corasick engine is used.
 	Preset Preset
 
-	// InvalidationPollInterval enables a background safety net for the Preset
-	// engine: every interval it compares the collection's stored version against
-	// the local one and marks the engine stale if they differ; the next read
-	// reloads it. Only the version field is fetched by a poll. Invalidation is
+	// InvalidationPollInterval enables a background safety net for the local copy
+	// that Preset and EnableCache keep: every interval it compares the collection's
+	// stored version against the local one and marks the copy stale if they differ;
+	// the next read reloads it. Only the version field is fetched by a poll. Invalidation is
 	// normally driven by best-effort Redis Pub/Sub, which has no delivery
-	// guarantee — a dropped message leaves a node serving stale data until the
-	// next local write. Recovery requires a successful poll and reload, so the
+	// guarantee. A subscriber that reconnects reloads on its own, but a message
+	// dropped on a live connection leaves a node serving stale data until the next
+	// invalidation. Recovery requires a successful poll and reload, so the
 	// interval is not a freshness bound, especially during Redis failures.
 	//
 	// Disabled by default (zero). Recommended for multi-instance deployments
-	// (e.g. 30 * time.Second). Only applies to Preset mode; ignored otherwise.
+	// (e.g. 30 * time.Second). Ignored without a Preset or EnableCache, which keep no
+	// local copy that could miss an update.
 	InvalidationPollInterval time.Duration
 }
 
@@ -607,7 +609,7 @@ func createOriginal(ctx context.Context, args *AhoCorasickArgs) (*AhoCorasick, e
 	}
 
 	if args.EnableCache {
-		if err := ac.startCacheListener(); err != nil {
+		if err := ac.startCacheListener(args.InvalidationPollInterval); err != nil {
 			ac.cancel()
 			_ = storage.Close()
 			return nil, err
@@ -633,18 +635,7 @@ func (ac *AhoCorasick) SchemaVersion() int {
 // blocked on Redis.
 func (ac *AhoCorasick) init(ctx context.Context) error {
 	if ac.schemaVersion == SchemaV2 {
-		// V1 keywords still waiting for MigrateV1ToV2 are left as they are.
-		exists, err := ac.storage.Exists(ctx, trieKey(ac.name), keywordKey(ac.name))
-		if err != nil {
-			return fmt.Errorf("failed to check trie key: %w", err)
-		}
-		if exists == 0 {
-			err := ac.storage.HSet(ctx, trieKey(ac.name), emptyTrieFields())
-			if err != nil {
-				return fmt.Errorf("failed to initialize V2 trie: %w", err)
-			}
-		}
-		return nil
+		return initV2Trie(ctx, ac.redisClient, ac.name)
 	}
 
 	prefixKey := prefixKey(ac.name)

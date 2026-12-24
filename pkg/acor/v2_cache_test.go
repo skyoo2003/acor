@@ -47,7 +47,7 @@ func TestV2PublishInvalidate(t *testing.T) {
 	defer mr.Close()
 
 	cache := &trieCache{}
-	cache.set(buildKeywordEngine([]string{"a"}), 0)
+	cache.set(buildKeywordEngine([]string{"a"}), 0, 0)
 
 	client := newTestRedisClient(mr.Addr())
 	defer func() { _ = client.Close() }()
@@ -162,7 +162,7 @@ func TestV2PublishInvalidateWithPublishError(t *testing.T) {
 	mr.Close()
 
 	cache := &trieCache{}
-	cache.set(buildKeywordEngine([]string{"a"}), 0)
+	cache.set(buildKeywordEngine([]string{"a"}), 0, 0)
 
 	ops := &v2Operations{
 		storage: newRedisStorage(newTestRedisClient("localhost:1")),

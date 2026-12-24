@@ -121,7 +121,7 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 	ac.selfSkip.cleanupEvery = args.SelfInvalidationCleanupInterval
 
 	if needsInit {
-		if err := ac.initTrie(ctx); err != nil {
+		if err := initV2Trie(ctx, redisClient, args.Name); err != nil {
 			acCancel()
 			_ = storage.Close()
 			return nil, err
@@ -141,7 +141,7 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 	}
 
 	if ac.pollInterval > 0 {
-		ac.startPoller()
+		go pollEvery(ac.ctx, ac.stopCh, ac.pollInterval, ac.pollVersion)
 	}
 
 	return ac, nil
@@ -165,21 +165,6 @@ func (ac *redisBackedAC) Close() error {
 }
 
 // --- internal helpers ---
-
-func (ac *redisBackedAC) initTrie(ctx context.Context) error {
-	// V1 keywords still waiting for MigrateV1ToV2 are left as they are.
-	exists, err := ac.storage.Exists(ctx, trieKey(ac.name), keywordKey(ac.name))
-	if err != nil {
-		return fmt.Errorf("check trie key: %w", err)
-	}
-	if exists == 0 {
-		err := ac.storage.HSet(ctx, trieKey(ac.name), emptyTrieFields())
-		if err != nil {
-			return fmt.Errorf("initialize trie: %w", err)
-		}
-	}
-	return nil
-}
 
 // buildEngine returns a freshly built engine for the given keyword set. The
 // engine is replaced (not mutated in place) on every rebuild so that a pointer
@@ -361,28 +346,6 @@ func (ac *redisBackedAC) handleInvalidation(stats *cacheStats, payload string) {
 	ac.markStale()
 }
 
-// startPoller runs a background safety net for missed Pub/Sub invalidations:
-// every pollInterval it compares the stored collection version against the local
-// one and marks the engine stale on any difference, so a dropped invalidation
-// can recover on a subsequent successful poll and reload. The interval is not
-// a freshness bound during failures.
-func (ac *redisBackedAC) startPoller() {
-	go func() {
-		ticker := time.NewTicker(ac.pollInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				ac.pollVersion()
-			case <-ac.stopCh:
-				return
-			case <-ac.ctx.Done():
-				return
-			}
-		}
-	}()
-}
-
 // pollVersion marks the engine stale if Redis holds a version other than the one
 // last loaded locally. A transient read error is ignored; the next tick retries.
 func (ac *redisBackedAC) pollVersion() {
@@ -403,7 +366,20 @@ func (ac *redisBackedAC) pollVersion() {
 	}
 }
 
+// afterWrite tells peers about a write that changed something, or may have.
+func (ac *redisBackedAC) afterWrite(ctx context.Context, changed int, err error) {
+	unknown := commitUnknown(err)
+	if unknown {
+		ac.markStale()
+	}
+	if unknown || changed > 0 {
+		ac.publishInvalidate(ctx)
+	}
+}
+
 func (ac *redisBackedAC) publishInvalidate(ctx context.Context) {
+	ctx, cancel := invalidationContext(ctx)
+	defer cancel()
 	channel := invalidateChannelPrefix + ac.name
 	msgID := newInvalidationID()
 	payload := invalidationPayload(ac.name, msgID)

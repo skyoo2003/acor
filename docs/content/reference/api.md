@@ -60,7 +60,7 @@ type AhoCorasickArgs struct {
     CaseSensitive                   bool              // Enable case-sensitive matching (default: false)
     RollbackTimeout                 time.Duration     // V1 flush/rollback timeout, not the caller's ctx (default: 10s)
     Preset                          Preset            // Architecture preset (default: PresetNone)
-    InvalidationPollInterval        time.Duration     // Preset version polling (zero: disabled)
+    InvalidationPollInterval        time.Duration     // Version polling for Preset/EnableCache (zero: disabled)
 }
 ```
 <!-- AUTO-GENERATED:types:end -->

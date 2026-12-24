@@ -82,7 +82,9 @@ func (o *v2Operations) add(ctx context.Context, keyword string) (int, error) {
 	if keyword == "" {
 		return 0, nil
 	}
-	return retryOnConflict(ctx, func() (int, error) { return o.tryAddV2(ctx, keyword) })
+	added, err := retryOnConflict(ctx, func() (int, error) { return o.tryAddV2(ctx, keyword) })
+	o.afterWrite(ctx, added, err)
+	return added, err
 }
 
 func (o *v2Operations) remove(ctx context.Context, keyword string) (int, error) {
@@ -90,11 +92,14 @@ func (o *v2Operations) remove(ctx context.Context, keyword string) (int, error) 
 	if keyword == "" {
 		return 0, nil
 	}
-	return retryOnConflict(ctx, func() (int, error) { return o.tryRemoveV2(ctx, keyword) })
+	removed, err := retryOnConflict(ctx, func() (int, error) { return o.tryRemoveV2(ctx, keyword) })
+	o.afterWrite(ctx, removed, err)
+	return removed, err
 }
 
 func (o *v2Operations) flush(ctx context.Context) error {
 	if err := flushV2Keys(ctx, o.storage, o.name); err != nil {
+		o.afterWrite(ctx, 0, err)
 		return err
 	}
 
@@ -201,20 +206,16 @@ func parseKeywords(raw string) ([]string, error) {
 // being served to later ones.
 func (o *v2Operations) loadCache(ctx context.Context) (*matchengine.Engine, error) {
 	generation := o.cache.beginLoad()
-	raw, err := o.readKeywords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	keywords, err := parseKeywords(raw)
+	snap, err := readKeywordSnapshot(ctx, o.storage, o.name)
 	if err != nil {
 		return nil, err
 	}
 	// Timed around the build alone: folding in the Redis I/O above would report the
 	// network as build time.
 	start := time.Now()
-	engine := buildKeywordEngine(keywords)
+	engine := buildKeywordEngine(snap.Keywords)
 	o.stats.recordRebuild(time.Since(start))
-	o.cache.set(engine, generation)
+	o.cache.set(engine, snap.Version, generation)
 	return engine, nil
 }
 
@@ -275,10 +276,19 @@ func (o *v2Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 
 // --- publishInvalidate ---
 
+// afterWrite tells peers about a write that changed something, or may have.
+func (o *v2Operations) afterWrite(ctx context.Context, changed int, err error) {
+	if changed > 0 || commitUnknown(err) {
+		o.publishInvalidate(ctx)
+	}
+}
+
 // publishInvalidate invalidates the local cache and publishes an invalidation
 // message so other instances refresh their caches. Each publish includes a
 // unique ID to avoid a leakable counter when skipping self-messages.
 func (o *v2Operations) publishInvalidate(ctx context.Context) {
+	ctx, cancel := invalidationContext(ctx)
+	defer cancel()
 	channel := invalidateChannelPrefix + o.name
 	msgID := newInvalidationID()
 
