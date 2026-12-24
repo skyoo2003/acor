@@ -1,5 +1,0 @@
-kind: Fixed
-body: 'V3 `Prune` on sharded collections no longer deletes active dictionary data when a delayed duplicate of a timed-out Redis script arrives after its lock expired.'
-time: 2026-12-24T03:41:36+09:00
-custom:
-  Issue: "287"

@@ -1,6 +1,27 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v1.8.0](https://github.com/skyoo2003/acor/releases/tag/v1.8.0) - 2026-12-24
+
+### Added
+
+* `acor dictionary find <text>` searches a V3 dictionary, with `-` reading the text from stdin. ([#291](https://github.com/skyoo2003/acor/issues/291))
+
+### Changed
+
+* Building ACOR now requires Go 1.26 or newer, because go-redis v9.23.0 does. ([#277](https://github.com/skyoo2003/acor/issues/277))
+* `Create` with `SchemaVersion` unset now opens an unmigrated V1 collection as read-only V1 instead of an empty V2 one, so writes, `EnableCache` and presets return an error there until `MigrateV1ToV2`. Set `SchemaVersion` to `SchemaV2` for the old behavior. ([#290](https://github.com/skyoo2003/acor/issues/290))
+* `acor migrate-rollback` now requires `-force`, because it deletes every keyword added since the migration. ([#290](https://github.com/skyoo2003/acor/issues/290))
+
+### Fixed
+
+* V3 `Prune` on sharded collections no longer deletes active dictionary data when a delayed duplicate of a timed-out Redis script arrives after its lock expired. ([#287](https://github.com/skyoo2003/acor/issues/287))
+* `MigrateV1ToV2` no longer overwrites newer V2 data after its five-minute lock expired; it returns `ErrMigrationInProg` or `ErrAlreadyV2` instead. ([#287](https://github.com/skyoo2003/acor/issues/287))
+* `acor migrate` now converts V1 collections instead of reporting that they are already on V2, including collections where an earlier release left an empty V2 trie. ([#289](https://github.com/skyoo2003/acor/issues/289))
+* `acor find-parallel` and `find-index-parallel` no longer miss a keyword longer than `-overlap` that crosses a chunk boundary. ([#291](https://github.com/skyoo2003/acor/issues/291))
+* `acor find`, `find-index`, `find-set`, `find-matches` and `contains` now read the text from stdin when given `-`, instead of searching for a literal `-`. ([#291](https://github.com/skyoo2003/acor/issues/291))
+* `acor dictionary` no longer prints `null` when it fails, exits 0 for `-h`, and rejects options that do not apply to the subcommand instead of ignoring them. ([#291](https://github.com/skyoo2003/acor/issues/291))
+
 ## [v1.7.0](https://github.com/skyoo2003/acor/releases/tag/v1.7.0) - 2026-10-02
 
 ### Added
@@ -25,6 +46,7 @@ All notable changes to this project will be documented in this file.
 
 * Changelog entries are now capped at one sentence, two at the very most, enforced by `block: false` and `maxLength: 400` in `.changie.yaml` and documented in CONTRIBUTING.md, RELEASE.md, and the PR template. All 174 existing entries were condensed to the same shape, preserving every issue number, kind, date, and measured figure. ([#250](https://github.com/skyoo2003/acor/issues/250))
 * Condensed the documentation site and removed duplicated pages: `preset-engine`, `redis-backed-engine`, and `reference/api` each repeated a Quick Start, preset table, or API surface, and eight pages carried hand-written nav footers the theme already renders. Also fixed a dead `guides/presets/` link, a disagreeing CLI command count, and a missing `FindSetContext` entry. ([#249](https://github.com/skyoo2003/acor/issues/249))
+
 ## [v1.6.0](https://github.com/skyoo2003/acor/releases/tag/v1.6.0) - 2026-09-06
 
 ### Added

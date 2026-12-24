@@ -1,5 +1,0 @@
-kind: Fixed
-body: '`acor dictionary` no longer prints `null` when it fails, exits 0 for `-h`, and rejects options that do not apply to the subcommand instead of ignoring them.'
-time: 2026-12-24T09:00:05+09:00
-custom:
-  Issue: "291"
