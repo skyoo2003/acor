@@ -4,7 +4,9 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -80,11 +82,10 @@ func benchTextDense(n int) string {
 	return sb.String()
 }
 
-// BenchmarkEngineFindSetMillion prices FindSet at the scale the hash-map dedup
-// exists for: past dedupHashMin the bitsets would cost ~262 KB zeroed per
-// matching query, where the maps cost only per unique hit. MemoryEfficient is
-// the preset documented for million-pattern dictionaries, so it is the one
-// measured.
+// BenchmarkEngineFindSetMillion prices FindSet at the scale the collector's hash
+// maps exist for: bitsets would cost ~262 KB zeroed per matching query, where the
+// maps cost only per unique hit. MemoryEfficient is the preset documented for
+// million-pattern dictionaries, so it is the one measured.
 func BenchmarkEngineFindSetMillion(b *testing.B) {
 	kws := make(map[string]struct{}, 1_000_000)
 	for i := 0; i < 1_000_000; i++ {
@@ -231,6 +232,28 @@ func BenchmarkEngineScanRandom(b *testing.B) {
 					e.FindSet(text)
 				}
 			})
+		}
+	}
+}
+
+// BenchmarkEngineFindSetHits varies how much of a large dictionary a text matches,
+// which decides whether hash maps or bitsets dedup cheaper.
+func BenchmarkEngineFindSetHits(b *testing.B) {
+	for _, n := range []int{10_000, 100_000} {
+		kws := benchRandomKeywords(n, false)
+		words := slices.Sorted(maps.Keys(kws))
+		for _, bp := range benchPresets[1:] {
+			e := New(bp.preset)
+			e.Build(kws)
+			for _, hits := range []int{1, 10, 100, 1000} {
+				text := strings.Join(words[:hits], " ")
+				b.Run(fmt.Sprintf("%dkw/%s/%dhits", n, bp.name, hits), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						e.FindSet(text)
+					}
+				})
+			}
 		}
 	}
 }

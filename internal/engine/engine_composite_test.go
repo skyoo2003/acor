@@ -119,13 +119,13 @@ func (p *compositeSetProbe) matchString(text string, emit func(string, int, int)
 func (p *compositeSetProbe) cursor() runeCursor { return p.native.cursor() }
 
 func TestCompositeFindSetSkipsRepeatedSuffixChains(t *testing.T) {
-	saved := dedupHashMin
-	t.Cleanup(func() { dedupHashMin = saved })
+	saved := dedupSlotsPerState
+	t.Cleanup(func() { dedupSlotsPerState = saved })
 	for _, mode := range []struct {
-		name      string
-		threshold int
-	}{{"bitsets", saved}, {"maps", 1}} {
-		dedupHashMin = mode.threshold
+		name          string
+		slotsPerState int
+	}{{"bitsets", saved}, {"maps", 0}, {"switching", 10}} {
+		dedupSlotsPerState = mode.slotsPerState
 		for _, preset := range allPresets {
 			t.Run(mode.name+"/"+preset.String(), func(t *testing.T) {
 				sets := make([]map[string]struct{}, 4)

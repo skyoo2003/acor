@@ -134,23 +134,19 @@ func (o *outputs) emitChain(state, end int, emit func(keyword string, start, end
 	return true
 }
 
-// dedupHashMin is the combined table size (keyword ids plus state slots) at
-// which setCollector dedups through hash maps instead of bitsets. Below it the
-// bitsets win: at 100k keywords they cost ~26 KB zeroed once per matching
-// query and every test is one indexed load. At the threshold they reach
-// ~128 KB, and a million-pattern dictionary would pay ~262 KB per matching
-// query (measured, MemoryEfficient) just to be forgotten at return — maps cost
-// only per unique hit, which a real text keeps small.
+// dedupSlotsPerState decides how setCollector dedups. Bitsets cost one zeroed bit
+// per slot (keyword id or state) however little matches, and hash maps cost more
+// per state landed on. A scan starts on maps and moves to bitsets at one state per
+// this many slots, where the maps have cost about what zeroing does (measured at
+// 68K and 607K slots). A dictionary with fewer slots uses bitsets from its first
+// hit.
 //
-// A var, not a const, so tests can force the map path without building a
-// million-keyword automaton.
-var dedupHashMin = 1 << 20
+// A var, not a const, so tests can pin either path: 0 never leaves the maps.
+var dedupSlotsPerState = 1 << 15
 
 // setCollector folds matched states' output chains into the unique keyword set
 // behind FindSet, preserving first-match order. Keyword ids and state ids are
-// dense, so both dedup layers are one bitset test each; past dedupHashMin the
-// bitsets would outweigh the matches they dedup, so both layers switch to
-// hash maps sized by hits rather than by dictionary.
+// dense, so on bitsets both dedup layers are one bit test each.
 //
 // It stays unallocated until the first hit: text matching nothing is the common
 // case for a filter, and it should not pay for the bookkeeping of a hit that
@@ -196,6 +192,19 @@ func (c *setCollector) markKeyword(id int32) bool {
 	return true
 }
 
+// useBitsets moves whatever the maps hold so far into bitsets.
+func (c *setCollector) useBitsets(o *outputs) {
+	c.seen = make([]uint64, (len(o.keywords)+63)/64)
+	c.seenStates = make([]uint64, (len(o.own)+63)/64)
+	for id := range c.seenKw {
+		c.seen[id>>6] |= 1 << (id & 63)
+	}
+	for s := range c.seenSt {
+		c.seenStates[s>>6] |= 1 << (s & 63)
+	}
+	c.seenKw, c.seenSt = nil, nil
+}
+
 // collectChain adds the unseen keywords on state's output chain to the set.
 //
 // State dedup comes first because a state's output chain is fixed: landing on
@@ -212,14 +221,15 @@ func (c *setCollector) collectChain(o *outputs, state int) {
 	}
 	// Past the guard the chain holds at least one keyword, so the bookkeeping
 	// is paid by a real hit.
-	if c.out == nil {
-		if len(o.keywords)+len(o.own) >= dedupHashMin {
+	if c.seenStates == nil {
+		if (len(c.seenSt)+1)*dedupSlotsPerState >= len(o.keywords)+len(o.own) {
+			c.useBitsets(o)
+		} else if c.seenSt == nil {
 			c.seenKw = make(map[int32]struct{}, findResultHint)
 			c.seenSt = make(map[int32]struct{}, findResultHint)
-		} else {
-			c.seen = make([]uint64, (len(o.keywords)+63)/64)
-			c.seenStates = make([]uint64, (len(o.own)+63)/64)
 		}
+	}
+	if c.out == nil {
 		c.out = make([]string, 0, findResultHint)
 	}
 	if !c.markState(state) {

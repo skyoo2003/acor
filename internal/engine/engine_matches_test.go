@@ -206,16 +206,20 @@ func TestFindSetSuffixNested(t *testing.T) {
 	}
 }
 
-// TestFindSetHashDedupFallback pins the collector's hash-map representation —
-// the one dictionaries past dedupHashMin get — against the same invariants the
-// bitset path is held to, by lowering the threshold so every dictionary
-// qualifies. Both representations must be interchangeable: same answer, same
-// first-match order, on repeated matches and on suffix-nested chains.
-func TestFindSetHashDedupFallback(t *testing.T) {
-	saved := dedupHashMin
-	dedupHashMin = 1
-	t.Cleanup(func() { dedupHashMin = saved })
+// TestFindSetHashDedup holds the collector's hash maps, and a switch to bitsets in
+// the middle of a scan, to the same invariants as the bitsets small dictionaries
+// start on: same answer, same first-match order, on repeated matches and on
+// suffix-nested chains.
+func TestFindSetHashDedup(t *testing.T) {
+	saved := dedupSlotsPerState
+	t.Cleanup(func() { dedupSlotsPerState = saved })
+	for name, slotsPerState := range map[string]int{"maps": 0, "switching": 10} {
+		dedupSlotsPerState = slotsPerState
+		t.Run(name, testFindSetDedup)
+	}
+}
 
+func testFindSetDedup(t *testing.T) {
 	for _, n := range []int{1, 33, 128} {
 		kws := make(map[string]struct{}, n)
 		var text string
