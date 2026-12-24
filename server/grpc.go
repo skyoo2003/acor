@@ -122,10 +122,17 @@ func NewGRPCServerWithObservability(ctx context.Context, service Service, obs *O
 	return s
 }
 
+func legacyGRPCError(err error) error {
+	if invalidRequest(err) {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	return status.Error(codes.Internal, err.Error())
+}
+
 func (s *grpcServer) Add(_ context.Context, req *acorv1.KeywordRequest) (*acorv1.CountResponse, error) {
-	count, err := s.service.Add(req.GetKeyword())
+	count, err := addService(s.service, req.GetKeyword())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.CountResponse{Count: int64(count)}, nil
 }
@@ -133,23 +140,23 @@ func (s *grpcServer) Add(_ context.Context, req *acorv1.KeywordRequest) (*acorv1
 func (s *grpcServer) Remove(_ context.Context, req *acorv1.KeywordRequest) (*acorv1.CountResponse, error) {
 	count, err := s.service.Remove(req.GetKeyword())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.CountResponse{Count: int64(count)}, nil
 }
 
-func (s *grpcServer) Find(_ context.Context, req *acorv1.InputRequest) (*acorv1.MatchesResponse, error) {
-	matches, err := s.service.Find(req.GetInput())
+func (s *grpcServer) Find(ctx context.Context, req *acorv1.InputRequest) (*acorv1.MatchesResponse, error) {
+	matches, err := findService(ctx, s.service, req.GetInput())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.MatchesResponse{Matches: matches}, nil
 }
 
-func (s *grpcServer) FindIndex(_ context.Context, req *acorv1.InputRequest) (*acorv1.MatchIndexesResponse, error) {
-	matches, err := s.service.FindIndex(req.GetInput())
+func (s *grpcServer) FindIndex(ctx context.Context, req *acorv1.InputRequest) (*acorv1.MatchIndexesResponse, error) {
+	matches, err := findIndexService(ctx, s.service, req.GetInput())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.MatchIndexesResponse{Matches: toPositions(matches)}, nil
 }
@@ -157,7 +164,7 @@ func (s *grpcServer) FindIndex(_ context.Context, req *acorv1.InputRequest) (*ac
 func (s *grpcServer) Suggest(_ context.Context, req *acorv1.InputRequest) (*acorv1.MatchesResponse, error) {
 	matches, err := s.service.Suggest(req.GetInput())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.MatchesResponse{Matches: matches}, nil
 }
@@ -165,7 +172,7 @@ func (s *grpcServer) Suggest(_ context.Context, req *acorv1.InputRequest) (*acor
 func (s *grpcServer) SuggestIndex(_ context.Context, req *acorv1.InputRequest) (*acorv1.MatchIndexesResponse, error) {
 	matches, err := s.service.SuggestIndex(req.GetInput())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.MatchIndexesResponse{Matches: toPositions(matches)}, nil
 }
@@ -173,14 +180,14 @@ func (s *grpcServer) SuggestIndex(_ context.Context, req *acorv1.InputRequest) (
 func (s *grpcServer) Info(_ context.Context, _ *acorv1.EmptyRequest) (*acorv1.InfoResponse, error) {
 	info, err := s.service.Info()
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.InfoResponse{Keywords: int64(info.Keywords), Nodes: int64(info.Nodes)}, nil
 }
 
 func (s *grpcServer) Flush(_ context.Context, _ *acorv1.EmptyRequest) (*acorv1.StatusResponse, error) {
 	if err := s.service.Flush(); err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, legacyGRPCError(err)
 	}
 	return &acorv1.StatusResponse{Status: "ok"}, nil
 }
@@ -202,10 +209,7 @@ func versionedGRPCError(err error) error {
 		return status.Error(codes.Canceled, err.Error())
 	case errors.Is(err, redis.Nil):
 		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, errInvalidVersionedRequest), errors.Is(err, errInvalidRewriteRequest),
-		errors.Is(err, acor.ErrInvalidVersion), errors.Is(err, acor.ErrInputLimit),
-		errors.Is(err, acor.ErrScanWorkLimit), errors.Is(err, acor.ErrMatchLimit),
-		errors.Is(err, acor.ErrOutputLimit):
+	case invalidRequest(err):
 		return status.Error(codes.InvalidArgument, err.Error())
 	default:
 		return status.Error(codes.Internal, err.Error())

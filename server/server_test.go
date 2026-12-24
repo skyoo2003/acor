@@ -294,6 +294,9 @@ func TestNewHTTPServer(t *testing.T) {
 	if srv.Addr != "127.0.0.1:0" {
 		t.Errorf("Addr = %q, want %q", srv.Addr, "127.0.0.1:0")
 	}
+	if srv.ReadTimeout == 0 {
+		t.Error("a client that trickles its body can hold a goroutine forever")
+	}
 }
 
 func TestHTTPHandlerRemove(t *testing.T) {
