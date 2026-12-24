@@ -1,5 +1,0 @@
-kind: Added
-body: '`acor dictionary find <text>` searches a V3 dictionary, with `-` reading the text from stdin.'
-time: 2026-12-24T09:00:04+09:00
-custom:
-  Issue: "291"
