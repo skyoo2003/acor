@@ -35,11 +35,15 @@ func (h *v3FaultHook) DialHook(next redis.DialHook) redis.DialHook {
 func (h *v3FaultHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []redis.Cmder) error {
 		staged := false
+		failed := make(map[redis.Cmder]error)
 		for _, cmd := range cmds {
 			if h.checkSlots {
 				if err := v3CheckScriptSlot(cmd); err != nil {
 					return err
 				}
+			}
+			if err := h.beforeChunkRead(ctx, cmd); err != nil {
+				failed[cmd] = err
 			}
 			args := cmd.Args()
 			if cmd.Name() == "eval" && args[1] == v3StageScript {
@@ -52,7 +56,13 @@ func (h *v3FaultHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.
 		if staged {
 			h.stagePipelines.Add(1)
 		}
-		return next(ctx, cmds)
+		err := next(ctx, cmds)
+		// As from a server: only the injected command fails, its neighbors do not.
+		for cmd, cause := range failed {
+			cmd.SetErr(cause)
+			err = cause
+		}
+		return err
 	}
 }
 func (h *v3FaultHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {

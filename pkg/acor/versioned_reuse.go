@@ -19,26 +19,24 @@ func (v *VersionedCollection) engineBuckets(ctx context.Context, s *Snapshot) (n
 	next = new([v3BucketCount][]string)
 	previous := v.current.Load()
 
+	missing := make([]int, 0, v3BucketCount)
 	for i, b := range &s.manifest.Buckets {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, 0, err
-		}
 		if previous != nil && previous.buckets != nil && sameBucket(previous.manifest.Buckets[i], b) {
 			next[i] = previous.buckets[i]
 			reused++
 			continue
 		}
-		words, err := v.bucket(ctx, b)
-		if err != nil {
-			if s.manifest.global != nil {
-				return nil, 0, 0, &v3ShardError{shard: i % int(s.manifest.global.Layout.ShardCount), err: err}
-			}
-			return nil, 0, 0, err
-		}
-		next[i] = words
+		missing = append(missing, i)
 		if b.Count > 0 {
 			downloaded++
 		}
+	}
+	failed, err := v.readBuckets(ctx, s.manifest.Buckets[:], missing, func(i int, words []string) { next[i] = words })
+	if err != nil {
+		if s.manifest.global != nil {
+			err = &v3ShardError{shard: failed % int(s.manifest.global.Layout.ShardCount), err: err}
+		}
+		return nil, 0, 0, err
 	}
 	return next, downloaded, reused, nil
 }
