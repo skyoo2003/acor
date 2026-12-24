@@ -1,6 +1,6 @@
 # ACOR
 
-**A**ho-**C**orasick automaton working **O**n **R**edis — distributed multi-pattern matching for Go.
+**Aho-Corasick for Go, with the dictionary in Redis.**
 
 [![Current Release](https://img.shields.io/github/release/skyoo2003/acor.svg)](https://github.com/skyoo2003/acor/releases/latest)
 [![CI Status](https://github.com/skyoo2003/acor/actions/workflows/ci.yaml/badge.svg)](https://github.com/skyoo2003/acor/actions/workflows/ci.yaml)
@@ -9,9 +9,11 @@
 [![License](https://img.shields.io/github/license/skyoo2003/acor.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/sponsor-GitHub-pink)](https://github.com/sponsors/skyoo2003)
 
-ACOR keeps one Aho-Corasick dictionary in Redis and reaches it from a Go library, a CLI,
-and an experimental server module. Every application instance shares that dictionary,
-updates it at runtime, and matches against a local copy with no Redis I/O on the hot path.
+ACOR (**A**ho-**C**orasick **O**n **R**edis) finds many keywords in a text at once. It keeps
+one dictionary in Redis or Valkey and reaches it from a Go library, a CLI, and an
+experimental server module. Every application instance shares that dictionary and can update
+it at runtime. With a [preset](#choosing-a-preset), each instance matches against its own
+in-memory copy and reloads it from Redis when the dictionary changes.
 
 Typical uses: content filtering, keyword extraction, intrusion detection, search
 highlighting, real-time text classification.
@@ -19,10 +21,13 @@ highlighting, real-time text classification.
 ## Highlights
 
 - **Shared state** — every instance reads the same Redis-backed dictionary
-- **Runtime updates** — Pub/Sub invalidation, with optional polling for missed messages
-- **Fast reads** — preset engines match locally, 0 round trips
+- **Runtime updates** — Pub/Sub invalidation, with optional polling for missed messages;
+  other instances catch up eventually, not instantly
+- **Local reads** — with a preset, a loaded engine matches in memory with 0 round trips;
+  without a preset or cache, `Find` reads Redis
 - **Topologies** — standalone Redis, Sentinel, Cluster, Ring, and Valkey
 - **Full matching API** — occurrences, positions, sets, streams, batches, parallel scans
+  (set `AutoOverlap` so parallel scans keep keywords that cross a chunk boundary)
 
 ## Install
 
