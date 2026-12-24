@@ -23,8 +23,12 @@ import (
 // Cross-instance invalidation uses Redis Pub/Sub so that every instance
 // rebuilds its local automaton when another instance mutates the data.
 type redisBackedAC struct {
-	mu            sync.RWMutex
+	mu sync.RWMutex
+	// engine is the last one built. serving is the same engine while it is current
+	// and nil once it is stale, so warm reads need one atomic load and never touch
+	// mu, whose reader count is itself contended. Both change only under mu.
 	engine        *matchengine.Engine
+	serving       atomic.Pointer[matchengine.Engine]
 	preset        Preset
 	caseSensitive bool
 	name          string
@@ -34,7 +38,6 @@ type redisBackedAC struct {
 
 	keywordSet   map[string]struct{}
 	localVersion int64
-	stale        bool
 	pollInterval time.Duration
 
 	stats *cacheStats
@@ -180,8 +183,8 @@ func (ac *redisBackedAC) initTrie(ctx context.Context) error {
 
 // buildEngine returns a freshly built engine for the given keyword set. The
 // engine is replaced (not mutated in place) on every rebuild so that a pointer
-// obtained under RLock stays immutable after the lock is released — this is what
-// makes lock-free scanning (loadEngine) and long-running streaming safe.
+// from loadEngine stays immutable after a rebuild — this is what makes
+// lock-free scanning (loadEngine) and long-running streaming safe.
 func buildEngine(preset Preset, keywordSet map[string]struct{}) *matchengine.Engine {
 	e := matchengine.New(enginePreset(preset))
 	e.Build(keywordSet)
@@ -205,7 +208,14 @@ func (ac *redisBackedAC) prepareSnapshot(snap *trieSnapshot) (map[string]struct{
 // never mutated after this point (rebuilds swap in a new one), so the caller may
 // scan it without holding ac.mu.
 func (ac *redisBackedAC) loadEngine(ctx context.Context) (*matchengine.Engine, error) {
-	if err := ac.ensureValid(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if e := ac.serving.Load(); e != nil {
+		ac.stats.hit()
+		return e, nil
+	}
+	if err := ac.awaitReload(ctx); err != nil {
 		return nil, err
 	}
 	ac.mu.RLock()
@@ -244,7 +254,7 @@ func (ac *redisBackedAC) reloadFromRedis(ctx context.Context) error {
 		ac.engine = engine
 		ac.keywordSet = keywords
 		ac.localVersion = snap.Version
-		ac.stale = false
+		ac.serving.Store(engine)
 		ac.generation++
 		ac.mu.Unlock()
 		return nil
@@ -253,24 +263,15 @@ func (ac *redisBackedAC) reloadFromRedis(ctx context.Context) error {
 
 func (ac *redisBackedAC) markStale() {
 	ac.mu.Lock()
-	ac.stale = true
+	ac.serving.Store(nil)
 	ac.generation++
 	ac.mu.Unlock()
 }
 
-func (ac *redisBackedAC) ensureValid(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	ac.mu.RLock()
-	valid := !ac.stale
-	ac.mu.RUnlock()
-	if valid {
-		ac.stats.hit()
-		return nil
-	}
+// awaitReload joins the shared reload, starting it if none is running.
+func (ac *redisBackedAC) awaitReload(ctx context.Context) error {
 	ac.mu.Lock()
-	if !ac.stale {
+	if ac.serving.Load() != nil {
 		ac.mu.Unlock()
 		ac.stats.hit()
 		return nil
@@ -396,8 +397,8 @@ func (ac *redisBackedAC) pollVersion() {
 	defer ac.mu.Unlock()
 	// Repeated polls must not invalidate a reload already in progress. Otherwise
 	// a build slower than the poll interval could be retried forever.
-	if version != ac.localVersion && !ac.stale {
-		ac.stale = true
+	if version != ac.localVersion && ac.serving.Load() != nil {
+		ac.serving.Store(nil)
 		ac.generation++
 	}
 }

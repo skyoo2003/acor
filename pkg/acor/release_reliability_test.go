@@ -258,7 +258,7 @@ func TestPresetReloadFailureSharedAndRetry(t *testing.T) {
 	}
 	rb.mu.RLock()
 	old := rb.engine.Find("old")
-	stale := rb.stale
+	stale := rb.serving.Load() == nil
 	rb.mu.RUnlock()
 	if len(old) != 1 || !stale {
 		t.Fatal("failed reload discarded previous state")

@@ -41,7 +41,7 @@ field AhoCorasickArgs.WriteTimeout time.Duration	ok	acor.go:284; client.go:88,10
 field AhoCorasickInfo.Keywords int	ok	acor.go:398; the SCARD count at v1_ops.go:171, len(keywords) at v2_ops.go:126, and the engine's own count at redis_backed_ops.go:149 all mean stored keywords
 field AhoCorasickInfo.MemoryBytes int64	ok	acor.go:406; zero in V1/V2 and filled only from the engine at redis_backed_ops.go:152. See PresetMemoryEfficient for what the number can and cannot be compared against
 field AhoCorasickInfo.Nodes int	ok	acor.go:400; the prefix count at v1_ops.go:178 and v2_ops.go:127 and the engine state count at redis_backed_ops.go:150 agree - measured 10 for {he,her,hers,his,she} under all three presets and V2, so 'typically larger than Keywords' holds across modes
-field AhoCorasickInfo.Preset Preset	ok	acor.go:403; left zero (PresetNone) by v1_ops.go:184 and v2_ops.go:125, and presetFromEngine (preset.go:97-109) never returns PresetNone, so the documented split is exact
+field AhoCorasickInfo.Preset Preset	ok	acor.go:403; left zero (PresetNone) by v1_ops.go:184 and v2_ops.go:125, and presetFromEngine (preset.go:98-110) never returns PresetNone, so the documented split is exact
 field AhoCorasickInfo.TrieDepth int	ok	acor.go:409; same split as MemoryBytes, sourced at redis_backed_ops.go:153
 field BatchOptions.Mode BatchMode	fixed	options.go:24 said it defaults "if nil", but BatchMode is an int and cannot be nil. Now distinguishes the zero value from a nil *BatchOptions; TestBatchModeZeroValueIsBestEffort pins both
 field BatchResult.Added []string	ok	appended only on a successful write, batch.go:131,149

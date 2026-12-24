@@ -254,7 +254,7 @@ func (o *v2Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 		return engine, nil
 	}
 
-	// Counted before the lock for the same reason redisBackedAC.ensureValid counts
+	// Counted before the lock for the same reason redisBackedAC.awaitReload counts
 	// before its singleflight: this read found the cache invalid and waits for a
 	// rebuild whether or not it performs one. Coalesced readers therefore stay misses
 	// here too, which is what makes Misses-Rebuilds the work the coalescing saved.
