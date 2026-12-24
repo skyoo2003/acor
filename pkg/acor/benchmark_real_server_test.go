@@ -53,18 +53,23 @@ func BenchmarkRealServerFind(b *testing.B) {
 		{"PresetBalanced", &AhoCorasickArgs{Preset: PresetBalanced}},
 	}
 
-	for _, n := range []int{100, 1000} {
+	for _, n := range []int{100, 1000, 10000} {
 		for _, tc := range cases {
+			if n > 1000 && tc.args.SchemaVersion == SchemaV1 {
+				continue // Seeding V1 costs dozens of round trips per keyword.
+			}
 			b.Run(fmt.Sprintf("%s/%dkw", tc.name, n), func(b *testing.B) {
 				args := *tc.args
 				ac := newRealServerAC(b, fmt.Sprintf("bench-find-%s-%d", tc.name, n), &args)
 				if args.SchemaVersion == SchemaV1 {
 					ac = v1Writable(b, ac)
 				}
-				for i := range n {
-					if _, err := ac.Add(fmt.Sprintf("keyword%d", i)); err != nil {
-						b.Fatalf("Add() error: %v", err)
-					}
+				keywords := make([]string, n)
+				for i := range keywords {
+					keywords[i] = fmt.Sprintf("keyword%d", i)
+				}
+				if _, err := ac.AddMany(keywords, nil); err != nil {
+					b.Fatalf("AddMany() error: %v", err)
 				}
 
 				b.ResetTimer()

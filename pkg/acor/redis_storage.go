@@ -89,10 +89,6 @@ func (s *redisStorage) TxPipelined(ctx context.Context, fn func(pipeliner) error
 	return err
 }
 
-func (s *redisStorage) Pipeline() pipeliner {
-	return &redisPipeliner{pipe: s.client.Pipeline()}
-}
-
 func (s *redisStorage) Publish(ctx context.Context, channel string, message interface{}) error {
 	return s.client.Publish(ctx, channel, message).Err()
 }
@@ -103,14 +99,6 @@ func (s *redisStorage) Subscribe(ctx context.Context, channels ...string) subscr
 
 func (s *redisStorage) Close() error {
 	return s.client.Close()
-}
-
-type redisStringMapResult struct {
-	cmd *redis.MapStringStringCmd
-}
-
-func (r *redisStringMapResult) Val() map[string]string {
-	return r.cmd.Val()
 }
 
 type redisSubscription struct {
@@ -189,15 +177,20 @@ func (p *redisPipeliner) Del(ctx context.Context, keys ...string) error {
 	return p.pipe.Del(ctx, keys...).Err()
 }
 
-func (p *redisPipeliner) HGetAll(ctx context.Context, key string) stringMapResult {
-	return &redisStringMapResult{cmd: p.pipe.HGetAll(ctx, key)}
-}
-
-func (p *redisPipeliner) Exec(ctx context.Context) error {
-	_, err := p.pipe.Exec(ctx)
-	return err
-}
-
 func (s *redisStorage) HGet(ctx context.Context, key, field string) (string, error) {
 	return s.client.HGet(ctx, key, field).Result()
+}
+
+func (s *redisStorage) HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error) {
+	values, err := s.client.HMGet(ctx, key, fields...).Result()
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(fields))
+	for i, value := range values {
+		if text, ok := value.(string); ok {
+			result[fields[i]] = text
+		}
+	}
+	return result, nil
 }

@@ -557,60 +557,6 @@ func TestV2AddMultiple(t *testing.T) {
 
 // --- Error path tests ---
 
-func TestV2FetchTrieDataBadJSON(t *testing.T) {
-	mr := miniredis.RunT(t)
-	defer mr.Close()
-
-	client := newTestRedisClient(mr.Addr())
-	defer func() { _ = client.Close() }()
-
-	client.HSet(context.Background(), "{test}:trie", map[string]interface{}{
-		"prefixes": `not-json`,
-		"version":  "100",
-	})
-
-	ops := &v2Operations{
-		storage: newRedisStorage(client),
-		client:  client,
-		name:    "test",
-		logger:  &testLogger{},
-	}
-
-	_, _, err := ops.fetchTrieData(context.Background())
-	if err == nil {
-		t.Fatal("expected error for bad JSON in prefixes")
-	}
-}
-
-func TestV2FetchTrieDataBadOutputsJSON(t *testing.T) {
-	mr := miniredis.RunT(t)
-	defer mr.Close()
-
-	client := newTestRedisClient(mr.Addr())
-	defer func() { _ = client.Close() }()
-
-	client.HSet(context.Background(), "{test}:trie", map[string]interface{}{
-		"keywords": `["he"]`,
-		"prefixes": `["","h","he"]`,
-		"version":  "100",
-	})
-	client.HSet(context.Background(), "{test}:outputs", map[string]interface{}{
-		"he": `not-json`,
-	})
-
-	ops := &v2Operations{
-		storage: newRedisStorage(client),
-		client:  client,
-		name:    "test",
-		logger:  &testLogger{},
-	}
-
-	_, _, err := ops.fetchTrieData(context.Background())
-	if err == nil {
-		t.Fatal("expected error for bad JSON in outputs")
-	}
-}
-
 func TestV2TryAddBadPrefixesJSON(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()

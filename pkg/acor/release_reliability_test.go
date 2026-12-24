@@ -118,8 +118,8 @@ type heldPresetStorage struct {
 	failure error
 }
 
-func (s *heldPresetStorage) HGetAll(ctx context.Context, key string) (map[string]string, error) {
-	data, err := s.kvStorage.HGetAll(ctx, key)
+func (s *heldPresetStorage) HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error) {
+	data, err := s.kvStorage.HMGet(ctx, key, fields...)
 	if s.calls.Add(1) == 1 {
 		s.started <- ctx
 		select {

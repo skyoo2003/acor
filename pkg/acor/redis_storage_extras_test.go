@@ -27,12 +27,14 @@ func TestRedisPipelinerDel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pipe := store.Pipeline()
-	if err := pipe.Del(ctx, "key1", "key2"); err != nil {
-		t.Fatalf("pipeliner.Del() error: %v", err)
-	}
-	if err := pipe.Exec(ctx); err != nil {
-		t.Fatalf("pipe.Exec() error: %v", err)
+	err := store.TxPipelined(ctx, func(pipe pipeliner) error {
+		if err := pipe.Del(ctx, "key1", "key2"); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("TxPipelined() error: %v", err)
 	}
 
 	exists, err := store.Exists(ctx, "key1", "key2")
@@ -41,38 +43,6 @@ func TestRedisPipelinerDel(t *testing.T) {
 	}
 	if exists != 0 {
 		t.Errorf("expected 0 existing keys, got %d", exists)
-	}
-}
-
-func TestRedisPipelinerHGetAll(t *testing.T) {
-	mr := miniredis.RunT(t)
-	defer mr.Close()
-
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	defer func() { _ = client.Close() }()
-
-	ctx := context.Background()
-	store := newRedisStorage(client)
-
-	if err := store.HSet(ctx, "myhash", "field1", "value1", "field2", "value2"); err != nil {
-		t.Fatal(err)
-	}
-
-	pipe := store.Pipeline()
-	result := pipe.HGetAll(ctx, "myhash")
-	if err := pipe.Exec(ctx); err != nil {
-		t.Fatalf("pipe.Exec() error: %v", err)
-	}
-
-	got := result.Val()
-	if len(got) != 2 {
-		t.Fatalf("expected 2 fields, got %d", len(got))
-	}
-	if got["field1"] != "value1" {
-		t.Errorf("field1 = %q, want %q", got["field1"], "value1")
-	}
-	if got["field2"] != "value2" {
-		t.Errorf("field2 = %q, want %q", got["field2"], "value2")
 	}
 }
 
@@ -86,15 +56,17 @@ func TestRedisPipelinerSAddAndHSet(t *testing.T) {
 	ctx := context.Background()
 	store := newRedisStorage(client)
 
-	pipe := store.Pipeline()
-	if err := pipe.SAdd(ctx, "myset", "member1", "member2"); err != nil {
-		t.Fatalf("pipeliner.SAdd() error: %v", err)
-	}
-	if err := pipe.HSet(ctx, "myhash", "f1", "v1"); err != nil {
-		t.Fatalf("pipeliner.HSet() error: %v", err)
-	}
-	if err := pipe.Exec(ctx); err != nil {
-		t.Fatalf("pipe.Exec() error: %v", err)
+	err := store.TxPipelined(ctx, func(pipe pipeliner) error {
+		if err := pipe.SAdd(ctx, "myset", "member1", "member2"); err != nil {
+			return err
+		}
+		if err := pipe.HSet(ctx, "myhash", "f1", "v1"); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("TxPipelined() error: %v", err)
 	}
 
 	members, err := store.SMembers(ctx, "myset")
@@ -124,12 +96,14 @@ func TestRedisPipelinerZAdd(t *testing.T) {
 	ctx := context.Background()
 	store := newRedisStorage(client)
 
-	pipe := store.Pipeline()
-	if err := pipe.ZAdd(ctx, "myzset", &zMember{Score: 1.0, Member: "a"}, &zMember{Score: 2.0, Member: "b"}); err != nil {
-		t.Fatalf("pipeliner.ZAdd() error: %v", err)
-	}
-	if err := pipe.Exec(ctx); err != nil {
-		t.Fatalf("pipe.Exec() error: %v", err)
+	err := store.TxPipelined(ctx, func(pipe pipeliner) error {
+		if err := pipe.ZAdd(ctx, "myzset", &zMember{Score: 1.0, Member: "a"}, &zMember{Score: 2.0, Member: "b"}); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("TxPipelined() error: %v", err)
 	}
 
 	members, err := store.ZRange(ctx, "myzset", 0, -1)

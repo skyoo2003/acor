@@ -139,36 +139,6 @@ func TestV2UncachedSeesExternalWrites(t *testing.T) {
 	}
 }
 
-// TestDigestRawOutputsDetectsChanges checks the digest directly, since every
-// staleness guarantee above reduces to it. Inputs are raw Redis hash values —
-// per-state JSON arrays, unparsed.
-func TestDigestRawOutputsDetectsChanges(t *testing.T) {
-	base := map[string]string{"1": `["he"]`, "2": `["him"]`}
-
-	cases := []struct {
-		name string
-		raw  map[string]string
-		same bool
-	}{
-		{"identical", map[string]string{"1": `["he"]`, "2": `["him"]`}, true},
-		{"reordered states", map[string]string{"2": `["him"]`, "1": `["he"]`}, true},
-		{"added state", map[string]string{"1": `["he"]`, "2": `["him"]`, "3": `["her"]`}, false},
-		{"removed state", map[string]string{"1": `["he"]`}, false},
-		{"changed keyword", map[string]string{"1": `["he"]`, "2": `["her"]`}, false},
-		{"keyword appended to a state", map[string]string{"1": `["he"]`, "2": `["him","her"]`}, false},
-	}
-
-	want := digestRawOutputs(base)
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := digestRawOutputs(tc.raw)
-			if (got == want) != tc.same {
-				t.Fatalf("digestRawOutputs(%v) == digestRawOutputs(base) is %v, want %v", tc.raw, got == want, tc.same)
-			}
-		})
-	}
-}
-
 // TestEngineMemoPropagatesBuildError pins the failure behavior of engineFor.
 //
 // The build callback can fail for real: the V2 uncached path parses JSON inside
@@ -251,11 +221,11 @@ func TestV2UncachedFindSurfacesParseError(t *testing.T) {
 		t.Fatalf("Find() before corruption error: %v", err)
 	}
 
-	// Corrupt one state's output list behind ACOR's back.
-	mr.HSet(outputsKey("test"), "1", "{not-json")
+	// Corrupt the keyword list behind ACOR's back.
+	mr.HSet(trieKey("test"), fieldKeywords, "{not-json")
 
 	if _, err := ac.Find("hello world"); err == nil {
-		t.Fatal("Find() returned no error over unparseable outputs; a corrupt read must not look like an empty dictionary")
+		t.Fatal("Find() returned no error over unparseable keywords; a corrupt read must not look like an empty dictionary")
 	}
 }
 

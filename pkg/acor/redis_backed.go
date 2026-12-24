@@ -224,7 +224,7 @@ func (ac *redisBackedAC) reloadFromRedis(ctx context.Context) error {
 		ac.mu.RLock()
 		generation := ac.generation
 		ac.mu.RUnlock()
-		snap, err := readTrieSnapshot(ctx, ac.storage, ac.name)
+		snap, err := readKeywordSnapshot(ctx, ac.storage, ac.name)
 		if err != nil {
 			return err
 		}

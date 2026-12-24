@@ -55,11 +55,7 @@ func (o *v1Operations) checkNotMigrated(ctx context.Context) error {
 func (m *engineMemo) engineForKeywords(kws []string) *matchengine.Engine {
 	// Building from a keyword set cannot fail, so the error is always nil.
 	engine, _ := m.engineFor(digestKeywords(kws), func() (*matchengine.Engine, error) {
-		set := make(map[string]struct{}, len(kws))
-		for _, k := range kws {
-			set[k] = struct{}{}
-		}
-		return buildEngine(PresetBalanced, set), nil
+		return buildKeywordEngine(kws), nil
 	})
 	return engine
 }

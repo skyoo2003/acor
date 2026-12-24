@@ -13,39 +13,46 @@ type trieCache struct {
 	loadMu sync.Mutex
 	engine *matchengine.Engine
 	valid  bool
+	// generation counts invalidations, so a load can tell whether one arrived
+	// after it read Redis. See set.
+	generation uint64
 	// selfSkip holds the IDs this instance published, so the listener can skip
 	// the invalidation the publisher already applied. See selfSkipSet.
 	selfSkip selfSkipSet
 }
 
-// buildEngineFromOutputs builds a local Aho-Corasick match engine from the V2
-// outputs map. In an Aho-Corasick automaton every keyword has its own terminal
-// state whose output list contains that keyword, so the union of all output
-// values is exactly the keyword set. PresetBalanced matches the redis-backed
-// engine's default (DAT + banded DFA).
-func buildEngineFromOutputs(outputs map[string][]string) *matchengine.Engine {
-	keywords := make(map[string]struct{})
-	for _, outs := range outputs {
-		for _, kw := range outs {
-			keywords[kw] = struct{}{}
-		}
+// buildKeywordEngine builds the match engine used where no Preset was chosen: V1,
+// and V2 with or without EnableCache.
+func buildKeywordEngine(keywords []string) *matchengine.Engine {
+	set := make(map[string]struct{}, len(keywords))
+	for _, kw := range keywords {
+		set[kw] = struct{}{}
 	}
-	engine := matchengine.New(enginePreset(PresetBalanced))
-	engine.Build(keywords)
-	return engine
+	return buildEngine(PresetBalanced, set)
 }
 
 func (c *trieCache) invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.valid = false
+	c.generation++
 }
 
-func (c *trieCache) set(outputs map[string][]string) {
+// beginLoad returns the generation to pass to set. Call it before reading Redis.
+func (c *trieCache) beginLoad() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.generation
+}
+
+// set installs an engine built from data read after beginLoad returned generation.
+// An invalidation since then means the data may already be stale, and no later
+// message would say so, so the cache stays invalid and the next read loads again.
+func (c *trieCache) set(engine *matchengine.Engine, generation uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.engine = buildEngineFromOutputs(outputs)
-	c.valid = true
+	c.engine = engine
+	c.valid = c.generation == generation
 }
 
 // getEngine returns the cached match engine and whether the cache is valid.

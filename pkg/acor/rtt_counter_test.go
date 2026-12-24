@@ -12,8 +12,8 @@ import (
 // docs/content/reference/benchmarks.md.
 //
 // This counts *round trips*, not commands. A pipeline carrying N commands is
-// one round trip, so TxPipelined and pipeliner.Exec each add 1 regardless of
-// how many commands were queued. Counting commands instead would inflate every
+// one round trip, so TxPipelined adds 1 regardless of how many commands were
+// queued. Counting commands instead would inflate every
 // published number in the direction that flatters us.
 //
 // Counting is backend-independent: it wraps the kvStorage seam, not the wire,
@@ -164,12 +164,6 @@ func (s *countingStorage) TxPipelined(ctx context.Context, fn func(pipeliner) er
 	return s.inner.TxPipelined(ctx, fn)
 }
 
-// Pipeline buffers locally and costs nothing until Exec, which is where the
-// round trip is counted.
-func (s *countingStorage) Pipeline() pipeliner {
-	return &countingPipeliner{inner: s.inner.Pipeline(), c: s.c}
-}
-
 func (s *countingStorage) Publish(ctx context.Context, channel string, message interface{}) error {
 	s.c.add()
 	return s.inner.Publish(ctx, channel, message)
@@ -183,45 +177,15 @@ func (s *countingStorage) Subscribe(ctx context.Context, channels ...string) sub
 // Close is connection teardown, not part of any measured operation.
 func (s *countingStorage) Close() error { return s.inner.Close() }
 
-// countingPipeliner counts the single round trip that Exec performs. Queuing
-// commands costs nothing.
-type countingPipeliner struct {
-	inner pipeliner
-	c     *rttCounter
-}
-
-func (p *countingPipeliner) SAdd(ctx context.Context, key string, members ...interface{}) error {
-	return p.inner.SAdd(ctx, key, members...)
-}
-
-func (p *countingPipeliner) HSet(ctx context.Context, key string, values ...interface{}) error {
-	return p.inner.HSet(ctx, key, values...)
-}
-
-func (p *countingPipeliner) HGetAll(ctx context.Context, key string) stringMapResult {
-	return p.inner.HGetAll(ctx, key)
-}
-
-func (p *countingPipeliner) ZAdd(ctx context.Context, key string, members ...*zMember) error {
-	return p.inner.ZAdd(ctx, key, members...)
-}
-
-func (p *countingPipeliner) Del(ctx context.Context, keys ...string) error {
-	return p.inner.Del(ctx, keys...)
-}
-
-func (p *countingPipeliner) Exec(ctx context.Context) error {
-	p.c.add()
-	return p.inner.Exec(ctx)
-}
-
-// Compile-time proof the wrappers still satisfy the interfaces they stand in for.
-var (
-	_ kvStorage = (*countingStorage)(nil)
-	_ pipeliner = (*countingPipeliner)(nil)
-)
+// Compile-time proof the wrapper still satisfies the interface it stands in for.
+var _ kvStorage = (*countingStorage)(nil)
 
 func (s *countingStorage) HGet(ctx context.Context, key, field string) (string, error) {
 	s.c.add()
 	return s.inner.HGet(ctx, key, field)
+}
+
+func (s *countingStorage) HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error) {
+	s.c.add()
+	return s.inner.HMGet(ctx, key, fields...)
 }

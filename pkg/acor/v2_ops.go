@@ -5,6 +5,7 @@ package acor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -137,16 +138,13 @@ func (o *v2Operations) suggest(ctx context.Context, input string) ([]string, err
 		return []string{}, nil
 	}
 
-	result, err := o.storage.HGetAll(ctx, trieKey(o.name))
+	raw, err := o.readKeywords(ctx)
 	if err != nil {
-		return nil, newRedisError("HGETALL", trieKey(o.name), err)
+		return nil, err
 	}
-
-	var keywords []string
-	if data, ok := result[fieldKeywords]; ok {
-		if err := json.Unmarshal([]byte(data), &keywords); err != nil {
-			return nil, newOperationError("unmarshal", SchemaV2, err)
-		}
+	keywords, err := parseKeywords(raw)
+	if err != nil {
+		return nil, err
 	}
 
 	results := make([]string, 0, len(keywords))
@@ -174,69 +172,50 @@ func (o *v2Operations) suggestIndex(ctx context.Context, input string) (map[stri
 
 // --- cache helpers ---
 
-// fetchTrieData loads trie prefixes and outputs from storage using a pipeline.
-func (o *v2Operations) fetchTrieData(ctx context.Context) (prefixes []string, outputs map[string][]string, err error) {
-	pipe := o.storage.Pipeline()
-	trieResult := pipe.HGetAll(ctx, trieKey(o.name))
-	outputsResult := pipe.HGetAll(ctx, outputsKey(o.name))
-	if err := pipe.Exec(ctx); err != nil {
-		return nil, nil, newRedisError("PIPELINE", trieKey(o.name), err)
-	}
-
-	trieData := trieResult.Val()
-	if data, ok := trieData[fieldPrefixes]; ok {
-		if unmarshalErr := json.Unmarshal([]byte(data), &prefixes); unmarshalErr != nil {
-			return nil, nil, newOperationError("unmarshal", SchemaV2, unmarshalErr)
-		}
-	}
-
-	parsed, parseErr := parseOutputs(outputsResult.Val())
-	if parseErr != nil {
-		return nil, nil, parseErr
-	}
-	outputs = parsed
-
-	return prefixes, outputs, nil
-}
-
-// parseOutputs unmarshals the per-state JSON arrays of the V2 outputs hash.
-func parseOutputs(raw map[string]string) (map[string][]string, error) {
-	outputs := make(map[string][]string, len(raw))
-	for state, jsonArr := range raw {
-		var arr []string
-		if err := json.Unmarshal([]byte(jsonArr), &arr); err != nil {
-			return nil, newOperationError("unmarshal", SchemaV2, err)
-		}
-		outputs[state] = arr
-	}
-	return outputs, nil
-}
-
-// fetchRawOutputs reads just the outputs hash, unparsed.
+// readKeywords returns the stored keyword list as raw JSON. A collection without
+// one reads as empty.
 //
-// The engine is built from the union of the outputs values alone, so the trie
-// hash that fetchTrieData also pipelines is dead weight on the read path. This
-// stays one round trip while transferring and parsing less.
-func (o *v2Operations) fetchRawOutputs(ctx context.Context) (map[string]string, error) {
-	raw, err := o.storage.HGetAll(ctx, outputsKey(o.name))
+// The keywords alone determine the automaton, so reads leave the prefixes and the
+// outputs hash, which together are several times larger, on the server.
+func (o *v2Operations) readKeywords(ctx context.Context) (string, error) {
+	raw, err := o.storage.HGet(ctx, trieKey(o.name), fieldKeywords)
+	if errors.Is(err, redis.Nil) {
+		return emptyKeywordsJSON, nil
+	}
 	if err != nil {
-		return nil, newRedisError("HGETALL", outputsKey(o.name), err)
+		return "", newRedisError("HGET", trieKey(o.name), err)
 	}
 	return raw, nil
 }
 
-// loadCache fetches trie data and populates the cache.
-func (o *v2Operations) loadCache(ctx context.Context) error {
-	_, outputs, err := o.fetchTrieData(ctx)
-	if err != nil {
-		return err
+func parseKeywords(raw string) ([]string, error) {
+	var keywords []string
+	if err := json.Unmarshal([]byte(raw), &keywords); err != nil {
+		return nil, newOperationError("unmarshal", SchemaV2, err)
 	}
-	// Timed around set alone, which is where the automaton is built. fetchTrieData
-	// above is Redis I/O, and folding it in would report the network as build time.
+	return keywords, nil
+}
+
+// loadCache fetches the keywords and populates the cache. The engine it returns is
+// at least as new as the call, even when an invalidation meanwhile keeps it from
+// being served to later ones.
+func (o *v2Operations) loadCache(ctx context.Context) (*matchengine.Engine, error) {
+	generation := o.cache.beginLoad()
+	raw, err := o.readKeywords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keywords, err := parseKeywords(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Timed around the build alone: folding in the Redis I/O above would report the
+	// network as build time.
 	start := time.Now()
-	o.cache.set(outputs)
+	engine := buildKeywordEngine(keywords)
 	o.stats.recordRebuild(time.Since(start))
-	return nil
+	o.cache.set(engine, generation)
+	return engine, nil
 }
 
 // loadEngine returns the locally cached Aho-Corasick match engine, loading it
@@ -257,16 +236,16 @@ func (o *v2Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 		// payload: repeating the unmarshal and automaton build over identical
 		// bytes is what made uncached V2 Find slower than V1, which memoizes
 		// its own engine the same way.
-		raw, err := o.fetchRawOutputs(ctx)
+		raw, err := o.readKeywords(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return o.engines.engineFor(digestRawOutputs(raw), func() (*matchengine.Engine, error) {
-			outputs, parseErr := parseOutputs(raw)
+		return o.engines.engineFor(digestRaw(raw), func() (*matchengine.Engine, error) {
+			keywords, parseErr := parseKeywords(raw)
 			if parseErr != nil {
 				return nil, parseErr
 			}
-			return buildEngineFromOutputs(outputs), nil
+			return buildKeywordEngine(keywords), nil
 		})
 	}
 
@@ -291,12 +270,7 @@ func (o *v2Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 		return engine, nil
 	}
 
-	if err := o.loadCache(ctx); err != nil {
-		return nil, err
-	}
-
-	engine, _ := o.cache.getEngine()
-	return engine, nil
+	return o.loadCache(ctx)
 }
 
 // --- publishInvalidate ---

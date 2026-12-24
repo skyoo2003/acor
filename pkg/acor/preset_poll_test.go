@@ -27,9 +27,9 @@ func (s *versionProbeStorage) HGet(ctx context.Context, key, field string) (stri
 	}
 	return s.kvStorage.HGet(ctx, key, field)
 }
-func (s *versionProbeStorage) HGetAll(ctx context.Context, key string) (map[string]string, error) {
+func (s *versionProbeStorage) HMGet(ctx context.Context, key string, fields ...string) (map[string]string, error) {
 	s.snapshots++
-	return s.kvStorage.HGetAll(ctx, key)
+	return s.kvStorage.HMGet(ctx, key, fields...)
 }
 func TestPresetPollVersionOnlyAndRecovery(t *testing.T) {
 	ac := newTestPresetRedis(t, PresetBalanced)
@@ -46,7 +46,7 @@ func testPresetPollRecovery(t *testing.T, ac *AhoCorasick) {
 	rb.storage = probe
 	rb.pollVersion()
 	if probe.gets != 1 || probe.snapshots != 0 {
-		t.Fatalf("poll commands HGET=%d HGETALL=%d", probe.gets, probe.snapshots)
+		t.Fatalf("poll commands HGET=%d HMGET=%d", probe.gets, probe.snapshots)
 	}
 	// Redis mutation with no PUBLISH deliberately drops the notification.
 	if err := rb.redisClient.HSet(context.Background(), trieKey(rb.name), fieldKeywords, `["new"]`, fieldVersion, "123").Err(); err != nil {

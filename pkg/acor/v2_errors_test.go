@@ -88,7 +88,7 @@ func TestV2SuggestRedisError(t *testing.T) {
 	defer func() { _ = ac.redisClient.Close() }()
 
 	_, err := ac.Suggest("he")
-	assertRedisError(t, err, "HGETALL")
+	assertRedisError(t, err, "HGET")
 }
 
 func TestV2TryAddRedisError(t *testing.T) {

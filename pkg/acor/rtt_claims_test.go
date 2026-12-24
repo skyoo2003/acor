@@ -68,9 +68,7 @@ func TestRTTCounterObservesRealWork(t *testing.T) {
 // TestRTTV2Find pins V2 Find at one round trip.
 //
 // README.md and docs/content/reference/schema-v2.md claimed "3 RTT (fixed)"
-// until this test measured it. fetchTrieData (v2_ops.go:177-180) pipelines both
-// HGetAll calls, and a pipeline is one round trip. The published claim
-// understated ACOR by 3x; the docs were corrected to 1.
+// until this test measured it. The docs were corrected to 1.
 func TestRTTV2Find(t *testing.T) {
 	ac, mr := createAhoCorasick(t)
 	defer mr.Close()
@@ -159,7 +157,7 @@ func newRTTV1(t *testing.T) *AhoCorasick {
 // on V2 alone leaves the V1 column of
 // docs/content/reference/benchmarks.md unenforced, which is the same as
 // unmeasured — and V1 reaches the engine by a different route (SMEMBERS of the
-// keyword set, not HGETALL of the outputs hash), so it can regress on its own.
+// keyword set, not HGET of the keyword list), so it can regress on its own.
 var rttSchemas = []struct {
 	name  string
 	build func(t *testing.T) *AhoCorasick
@@ -173,7 +171,7 @@ var rttSchemas = []struct {
 //
 // They cost one *per chunk* until this test measured it: each chunk called
 // ops.find, and every find reloaded the engine, so a 63-chunk text issued 63
-// HGETALLs of the full outputs hash where serial Find issues one at any input
+// HGETs of the full keyword list where serial Find issues one at any input
 // size. A 1 MB input at the default chunk size is roughly 1000 concurrent reads —
 // a burst, not a trickle (#205).
 //
