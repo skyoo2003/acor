@@ -5,6 +5,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -336,6 +337,36 @@ func TestFindMatches_Empty(t *testing.T) {
 		e.Build(keywordSet())
 		if got := collectMatches(e, "anything"); len(got) != 0 {
 			t.Errorf("preset %v: empty automaton FindMatches = %v, want none", p, got)
+		}
+	}
+}
+
+// Large random dictionaries give nodes many children and long failure chains,
+// which the hand-written cases above do not, and where each preset looks an edge
+// up differently.
+func TestPresetsAgreeOnRandomDictionaries(t *testing.T) {
+	for _, korean := range []bool{false, true} {
+		kws := benchRandomKeywords(3000, korean)
+		var sb strings.Builder
+		for kw := range benchRandomKeywords(2000, korean) {
+			sb.WriteString(kw)
+		}
+		for kw := range kws {
+			sb.WriteString(kw)
+			if sb.Len() > 40_000 {
+				break
+			}
+		}
+		text := sb.String()
+		balanced, sparse := New(PresetBalanced), New(PresetMemoryEfficient)
+		balanced.Build(kws)
+		sparse.Build(kws)
+		want := balanced.Find(text)
+		if len(want) < 100 {
+			t.Fatalf("korean=%v: only %d matches, the text exercises nothing", korean, len(want))
+		}
+		if got := sparse.Find(text); !slices.Equal(got, want) {
+			t.Errorf("korean=%v: MemoryEfficient found %d matches, Balanced %d, or in another order", korean, len(got), len(want))
 		}
 	}
 }

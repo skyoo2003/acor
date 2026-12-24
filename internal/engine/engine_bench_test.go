@@ -208,3 +208,29 @@ func BenchmarkEngineBuild(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkEngineScanRandom scans 64 KiB with branching dictionaries, where the
+// sparse engine's edge lookups dominate.
+func BenchmarkEngineScanRandom(b *testing.B) {
+	for _, script := range []string{"latin", "korean"} {
+		for _, n := range []int{1000, 100_000} {
+			kws := benchRandomKeywords(n, script == "korean")
+			var sb strings.Builder
+			for kw := range benchRandomKeywords(20_000, script == "korean") {
+				sb.WriteString(kw + " ")
+				if sb.Len() >= 64<<10 {
+					break
+				}
+			}
+			text := sb.String()
+			e := New(PresetMemoryEfficient)
+			e.Build(kws)
+			b.Run(fmt.Sprintf("%s/%dkw", script, n), func(b *testing.B) {
+				b.SetBytes(int64(len(text)))
+				for b.Loop() {
+					e.FindSet(text)
+				}
+			})
+		}
+	}
+}

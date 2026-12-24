@@ -26,15 +26,15 @@ const (
 	PresetSpeed
 	// PresetBalanced provides the best speed-to-memory ratio (DAT + Banded DFA).
 	PresetBalanced
-	// PresetMemoryEfficient minimizes memory usage (map-based sparse trie + Bloom)
-	// as the dictionary grows. Trade-off: slower search from failure-link traversal
-	// and map lookups.
+	// PresetMemoryEfficient minimizes memory usage (sparse trie in contiguous
+	// arrays) as the dictionary grows. Trade-off: slower search from failure-link
+	// traversal and edge lookups.
 	//
-	// The saving is asymptotic, not universal: on a small dictionary the per-node
-	// map and the Bloom filter cost more than the arrays they replace, so
-	// AhoCorasickInfo.MemoryBytes can report more here than for PresetBalanced.
-	// That figure is also each engine's own estimate of its own layout, so treat it
-	// as a trend for one preset over time rather than as a comparison between two.
+	// The saving is asymptotic, not universal: on a handful of keywords the root
+	// index costs more than the arrays it replaces, so AhoCorasickInfo.MemoryBytes
+	// can report more here than for PresetBalanced. That figure is also each
+	// engine's own estimate of its own layout, so treat it as a trend for one
+	// preset over time rather than as a comparison between two.
 	PresetMemoryEfficient
 )
 

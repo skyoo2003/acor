@@ -297,7 +297,7 @@ const (
     PresetNone            Preset = iota // Zero value — original V1/V2 mode
     PresetSpeed                         // Full DFA + flat array — max speed, higher memory
     PresetBalanced                      // Double-Array Trie + Banded DFA — best speed-to-memory ratio
-    PresetMemoryEfficient               // Map-based + Bloom filter — min memory, slower search
+    PresetMemoryEfficient               // Sparse trie arrays — min memory, slower search
 )
 ```
 

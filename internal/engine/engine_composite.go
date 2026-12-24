@@ -204,22 +204,12 @@ func (e *Engine) cursor() runeCursor {
 	panic("engine: unsupported composite shard")
 }
 func (e *memEfficientEngine) cursor() runeCursor {
-	state := 0
+	state := int32(0)
 	return func(ch rune) outputCursor {
-		if len(e.trie.nodes) <= 1 || e.skipAtRoot(state == 0, ch) {
+		if state = e.trie.step(state, ch); state == 0 {
 			return outputCursor{}
 		}
-		for {
-			if nx, ok := e.trie.nodes[state].next(ch); ok {
-				state = nx
-				break
-			}
-			if state == 0 {
-				break
-			}
-			state = e.trie.nodes[state].fail
-		}
-		return outputCursor{&e.trie.out, state}
+		return outputCursor{&e.trie.out, int(state)}
 	}
 }
 func (e *speedEngine) cursor() runeCursor {

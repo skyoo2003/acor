@@ -74,7 +74,7 @@ func (o *outputs) assignID(kw string) int32 {
 	}
 	// Every keyword terminates a distinct state, so the keyword count is bounded
 	// by the state count: requirePackableStateCount keeps the packed engines well
-	// inside int32, and the map engine runs out of memory long before 2^31 nodes.
+	// inside int32, and the sparse engine runs out of memory long before 2^31 nodes.
 	id := int32(len(o.keywords)) //nolint:gosec // G115: bounded above.
 	o.keywords = append(o.keywords, kw)
 	o.runeLens = append(o.runeLens, int32(utf8.RuneCountInString(kw))) //nolint:gosec // G115: a rune count never exceeds the byte length.
@@ -172,7 +172,7 @@ func (c *setCollector) markState(state int) bool {
 		c.seenStates[state>>6] |= 1 << (state & 63)
 		return true
 	}
-	s := int32(state) //nolint:gosec // G115: packed engines bound states by requirePackableStateCount; map-engine node ids are memory-bounded.
+	s := int32(state) //nolint:gosec // G115: packed engines bound states by requirePackableStateCount; sparse-engine ids are memory-bounded.
 	if _, dup := c.seenSt[s]; dup {
 		return false
 	}
@@ -205,7 +205,7 @@ func (c *setCollector) markKeyword(id int32) bool {
 // Keyword dedup is still needed on top because distinct states' chains overlap,
 // since every state whose failure path reaches a keyword reports it.
 func (c *setCollector) collectChain(o *outputs, state int) {
-	// A state carrying no outputs costs nothing: the map engine calls this for
+	// A state carrying no outputs costs nothing: the sparse engine calls this for
 	// every character, matched or not.
 	if o.own[state] == 0 && o.outLink[state] == outNone {
 		return
