@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,51 @@ func BenchmarkEngineFindSet(b *testing.B) {
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						_ = e.FindSet(txt.text)
+					}
+				})
+			}
+		}
+	}
+}
+
+// benchRandomKeywords builds n distinct keywords with few shared prefixes. The
+// keyword%d dictionaries above share one prefix and hide the cost of packing and
+// branching that these expose.
+func benchRandomKeywords(n int, korean bool) map[string]struct{} {
+	rng := rand.New(rand.NewPCG(1, uint64(n))) //nolint:gosec // G404: reproducible benchmark input.
+	m := make(map[string]struct{}, n)
+	for len(m) < n {
+		if korean {
+			word := make([]rune, 2+rng.IntN(5))
+			for i := range word {
+				word[i] = '가' + rune(rng.IntN(1000)) //nolint:gosec // G115: below 1000.
+			}
+			m[string(word)] = struct{}{}
+			continue
+		}
+		word := make([]byte, 4+rng.IntN(9))
+		for i := range word {
+			word[i] = byte('a' + rng.IntN(26)) //nolint:gosec // G115: below 26.
+		}
+		m[string(word)] = struct{}{}
+	}
+	return m
+}
+
+// BenchmarkEngineBuild prices a full rebuild, which every preset-mode write and
+// every cold V2 read pays. Doubling the keywords should roughly double the time.
+func BenchmarkEngineBuild(b *testing.B) {
+	for _, script := range []string{"latin", "korean"} {
+		for _, n := range []int{1000, 5000, 10000, 20000} {
+			kws := benchRandomKeywords(n, script == "korean")
+			for _, bp := range benchPresets {
+				if bp.preset == PresetSpeed {
+					continue // Its full DFA table is alphabet x states: gigabytes here.
+				}
+				b.Run(fmt.Sprintf("%s/%dkw/%s", script, n, bp.name), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						New(bp.preset).Build(kws)
 					}
 				})
 			}

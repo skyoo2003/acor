@@ -32,7 +32,11 @@ type doubleArrayTrie struct {
 	trieDepth int
 	size      int
 	cap       int
-	runes     []rune
+	// nextFree is build-time only. Zero marks an empty slot; an occupied slot
+	// points at a later one, so findBase can jump over the packed prefix instead
+	// of rescanning it for every node. See firstFree.
+	nextFree []int32
+	runes    []rune
 	alphabetCoder
 }
 
@@ -49,6 +53,8 @@ func newDoubleArrayTrie() *doubleArrayTrie {
 		depth: make([]int32, datInitialCap),
 		cap:   datInitialCap,
 		size:  datRootPos + 1,
+
+		nextFree: make([]int32, datInitialCap),
 	}
 }
 
@@ -58,14 +64,17 @@ func (dat *doubleArrayTrie) expand() {
 	newCheck := make([]int32, newCap)
 	newFail := make([]int32, newCap)
 	newDepth := make([]int32, newCap)
+	newNextFree := make([]int32, newCap)
 	copy(newBase, dat.base)
 	copy(newCheck, dat.check)
 	copy(newFail, dat.fail)
 	copy(newDepth, dat.depth)
+	copy(newNextFree, dat.nextFree)
 	dat.base = newBase
 	dat.check = newCheck
 	dat.fail = newFail
 	dat.depth = newDepth
+	dat.nextFree = newNextFree
 	dat.cap = newCap
 }
 
@@ -81,6 +90,7 @@ func (dat *doubleArrayTrie) buildFromKeywords(keywords map[string]struct{}) { //
 	dat.check = make([]int32, datInitialCap)
 	dat.fail = make([]int32, datInitialCap)
 	dat.depth = make([]int32, datInitialCap)
+	dat.nextFree = make([]int32, datInitialCap)
 	dat.cap = datInitialCap
 	dat.size = datRootPos + 1
 	dat.out = outputs{}
@@ -144,10 +154,9 @@ func (dat *doubleArrayTrie) buildFromKeywords(keywords map[string]struct{}) { //
 	queue := make([]int, 0, nextID)
 	queue = append(queue, 0)
 
-	for len(queue) > 0 {
+	for head := 0; head < len(queue); head++ {
 		dat.guard.check()
-		parent := queue[0]
-		queue = queue[1:]
+		parent := queue[head]
 
 		children := tmpChildren[parent]
 		if len(children) == 0 {
@@ -170,6 +179,7 @@ func (dat *doubleArrayTrie) buildFromKeywords(keywords map[string]struct{}) { //
 			dat.ensureCapacity(pos + 1)
 
 			dat.check[pos] = int32(datPos[parent]) //nolint:gosec // G115: as above.
+			dat.nextFree[pos] = int32(pos + 1)     //nolint:gosec // G115: as above.
 			dat.depth[pos] = dat.depth[datPos[parent]] + 1
 			if d := int(dat.depth[pos]); d > dat.trieDepth {
 				dat.trieDepth = d
@@ -192,6 +202,7 @@ func (dat *doubleArrayTrie) buildFromKeywords(keywords map[string]struct{}) { //
 		}
 	}
 
+	dat.nextFree = nil
 	dat.base = dat.base[:dat.size]
 	dat.check = dat.check[:dat.size]
 	dat.fail = dat.fail[:dat.size]
@@ -208,7 +219,12 @@ func (dat *doubleArrayTrie) buildFromKeywords(keywords map[string]struct{}) { //
 		dat.guard.check()
 		dat.out.outLink[s] = outNone
 	}
-	dat.computeFailLinks()
+	// The queue now holds every node in breadth-first order, root first.
+	for i, id := range queue {
+		dat.guard.check()
+		queue[i] = datPos[id]
+	}
+	dat.computeFailLinks(queue)
 
 	// Derived after the fail links, which fill the output chain.
 	dat.hasOutput = make([]bool, dat.size)
@@ -230,21 +246,14 @@ func (dat *doubleArrayTrie) findBase(codes []int) int {
 		}
 	}
 
-	// Start from a base that places minCode at position datRootPos+1 (skip sentinel).
-	for base := (datRootPos + 1) - minCode; ; base++ {
-		dat.guard.check()
+	// Try only the empty slots for minCode, past the sentinel and the root.
+	for pos := dat.firstFree(datRootPos + 1); ; pos = dat.firstFree(pos + 1) {
+		base := pos - minCode
 		conflict := false
 		for _, code := range codes {
 			dat.guard.check()
-			pos := base + code
-			if pos >= dat.cap {
-				dat.expand()
-			}
-			if pos < 0 || pos == 0 {
-				conflict = true
-				break
-			}
-			if dat.check[pos] != 0 {
+			dat.ensureCapacity(base + code)
+			if dat.check[base+code] != 0 {
 				conflict = true
 				break
 			}
@@ -255,41 +264,43 @@ func (dat *doubleArrayTrie) findBase(codes []int) int {
 	}
 }
 
-func (dat *doubleArrayTrie) computeFailLinks() {
-	queue := make([]int, 0, dat.size)
-
-	// Root's direct children: check[pos] == datRootPos.
-	for i := datRootPos + 1; i < dat.size; i++ {
+// firstFree returns the first empty slot at or after pos, pointing every slot it
+// passed straight at the answer so later searches skip the run in one step.
+func (dat *doubleArrayTrie) firstFree(pos int) int {
+	free := pos
+	for free < dat.cap && dat.nextFree[free] != 0 {
 		dat.guard.check()
-		if dat.check[i] == datRootPos {
-			dat.fail[i] = datRootPos
-			queue = append(queue, i)
-		}
+		free = int(dat.nextFree[free])
 	}
-	dat.fail[datRootPos] = datRootPos
-
-	for len(queue) > 0 {
+	for pos < free {
 		dat.guard.check()
-		state := queue[0]
-		queue = queue[1:]
+		next := int(dat.nextFree[pos])
+		dat.nextFree[pos] = int32(free) //nolint:gosec // G115: see the int32 note on the fields.
+		pos = next
+	}
+	return free
+}
 
-		for code := range dat.runes {
-			dat.guard.check()
-			next := dat.gotoStateByCode(state, code)
-			if next == 0 {
-				continue
-			}
-			queue = append(queue, next)
-
-			dat.fail[next] = int32(dat.followFailByCode(int(dat.fail[state]), code)) //nolint:gosec // G115: as above.
-			// Link to the nearest keyword-carrying state on the failure path instead
-			// of copying its outputs in. The fail target is strictly shallower and
-			// this BFS visits by depth, so its outLink is already final.
-			if f := int(dat.fail[next]); dat.out.own[f] != 0 {
-				dat.out.outLink[next] = int32(f) //nolint:gosec // G115: DAT state ids use int32 throughout.
-			} else {
-				dat.out.outLink[next] = dat.out.outLink[f]
-			}
+// computeFailLinks fills fail and outLink. order lists every state breadth-first
+// from the root, so a state's fail target, which is strictly shallower, is
+// already final when the state is reached.
+func (dat *doubleArrayTrie) computeFailLinks(order []int) {
+	dat.fail[datRootPos] = datRootPos
+	for _, state := range order[1:] {
+		dat.guard.check()
+		parent := int(dat.check[state])
+		if parent == datRootPos {
+			dat.fail[state] = datRootPos
+			continue
+		}
+		f := dat.followFailByCode(int(dat.fail[parent]), state-int(dat.base[parent]))
+		dat.fail[state] = int32(f) //nolint:gosec // G115: as above.
+		// Link to the nearest keyword-carrying state on the failure path instead
+		// of copying its outputs in.
+		if dat.out.own[f] != 0 {
+			dat.out.outLink[state] = int32(f) //nolint:gosec // G115: DAT state ids use int32 throughout.
+		} else {
+			dat.out.outLink[state] = dat.out.outLink[f]
 		}
 	}
 }
