@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -17,72 +18,86 @@ type chunk struct {
 	ownedRunes int
 }
 
+// textPos is a position in a text, counted both ways: chunks are cut at bytes and
+// options and results are in runes. Moving by decoding in place avoids converting
+// the text to []rune and every chunk back, which cost as much as scanning it.
+type textPos struct{ bytes, runes int }
+
+// advance moves forward n runes, or to the end of text.
+func (p textPos) advance(text string, n int) textPos {
+	moved := 0
+	for i := range text[p.bytes:] {
+		if moved == n {
+			return textPos{p.bytes + i, p.runes + n}
+		}
+		moved++
+	}
+	return textPos{len(text), p.runes + moved}
+}
+
+// retreat moves back n runes, or to the start of text.
+func (p textPos) retreat(text string, n int) textPos {
+	for ; n > 0 && p.bytes > 0; n-- {
+		_, size := utf8.DecodeLastRuneInString(text[:p.bytes])
+		p.bytes -= size
+		p.runes--
+	}
+	return p
+}
+
 func splitChunks(text string, opts *ParallelOptions) []chunk {
 	if opts == nil {
 		opts = DefaultParallelOptions()
 	}
 
-	runes := []rune(text)
-	if len(runes) <= opts.ChunkSize {
-		return []chunk{{text: text, textOffset: 0}}
-	}
-
 	chunks := make([]chunk, 0)
-	start := 0
-
-	for start < len(runes) {
-		end := start + opts.ChunkSize
-		if end >= len(runes) {
-			chunks = append(chunks, chunk{
-				text:       string(runes[start:]),
-				textOffset: start,
-			})
-			break
+	start := textPos{}
+	for {
+		end := start.advance(text, opts.ChunkSize)
+		if end.bytes == len(text) {
+			return append(chunks, chunk{text: text[start.bytes:], textOffset: start.runes})
 		}
 
-		boundary := findBoundary(runes, end, opts.Boundary, opts.ChunkSize/defaultMaxBacktrackDivisor)
-		if boundary <= start {
+		boundary := findBoundary(text, end, opts.Boundary, opts.ChunkSize/defaultMaxBacktrackDivisor)
+		if boundary.runes <= start.runes {
 			boundary = end
 		}
+		chunks = append(chunks, chunk{text: text[start.bytes:boundary.bytes], textOffset: start.runes})
 
-		chunkText := string(runes[start:boundary])
-		chunks = append(chunks, chunk{
-			text:       chunkText,
-			textOffset: start,
-		})
-
-		nextStart := boundary - opts.Overlap
-		if nextStart <= start {
-			nextStart = boundary
+		next := boundary.retreat(text, opts.Overlap)
+		if next.runes <= start.runes {
+			next = boundary
 		}
-		start = nextStart
+		start = next
 	}
-
-	return chunks
 }
 
-func findBoundary(runes []rune, target int, boundaryType ChunkBoundary, maxBacktrack int) int {
-	for i := target; i > target-maxBacktrack && i > 0; i-- {
-		if isBoundary(runes, i, boundaryType) {
-			return i
+func findBoundary(text string, target textPos, boundaryType ChunkBoundary, maxBacktrack int) textPos {
+	pos := target
+	for range maxBacktrack {
+		if isBoundary(text, pos.bytes, boundaryType) {
+			return pos
 		}
+		pos = pos.retreat(text, 1)
 	}
 	return target
 }
 
-func isBoundary(runes []rune, idx int, boundaryType ChunkBoundary) bool {
-	if idx <= 0 || idx >= len(runes) {
+// isBoundary reports whether text may be split at byte offset off.
+func isBoundary(text string, off int, boundaryType ChunkBoundary) bool {
+	if off <= 0 || off >= len(text) {
 		return false
 	}
+	before, _ := utf8.DecodeLastRuneInString(text[:off])
+	after, _ := utf8.DecodeRuneInString(text[off:])
 
 	switch boundaryType {
 	case ChunkBoundaryWord:
-		return unicode.IsSpace(runes[idx]) && !unicode.IsSpace(runes[idx-1])
+		return unicode.IsSpace(after) && !unicode.IsSpace(before)
 	case ChunkBoundaryLine:
-		return runes[idx-1] == '\n'
+		return before == '\n'
 	case ChunkBoundarySentence:
-		return (runes[idx-1] == '.' || runes[idx-1] == '!' || runes[idx-1] == '?') &&
-			unicode.IsSpace(runes[idx])
+		return (before == '.' || before == '!' || before == '?') && unicode.IsSpace(after)
 	}
 	return false
 }
@@ -239,19 +254,18 @@ func mergeIndexResults(chunks []chunk, perChunk []map[string][]int) map[string][
 
 // splitAutoChunks assigns each start position to exactly one base chunk.
 func splitAutoChunks(text string, opts *ParallelOptions, longest int) []chunk {
-	runes := []rune(text)
 	extension := max(opts.Overlap, longest-1)
 	chunks := make([]chunk, 0)
-	for start := 0; start < len(runes); {
-		end := start + min(opts.ChunkSize, len(runes)-start)
-		if end < len(runes) {
-			boundary := findBoundary(runes, end, opts.Boundary, opts.ChunkSize/defaultMaxBacktrackDivisor)
-			if boundary > start {
+	for start := (textPos{}); start.bytes < len(text); {
+		end := start.advance(text, opts.ChunkSize)
+		if end.bytes < len(text) {
+			boundary := findBoundary(text, end, opts.Boundary, opts.ChunkSize/defaultMaxBacktrackDivisor)
+			if boundary.runes > start.runes {
 				end = boundary
 			}
 		}
-		searchEnd := end + min(extension, len(runes)-end)
-		chunks = append(chunks, chunk{text: string(runes[start:searchEnd]), textOffset: start, ownedRunes: end - start})
+		searchEnd := end.advance(text, extension)
+		chunks = append(chunks, chunk{text: text[start.bytes:searchEnd.bytes], textOffset: start.runes, ownedRunes: end.runes - start.runes})
 		start = end
 	}
 	return chunks
