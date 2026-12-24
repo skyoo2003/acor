@@ -1,5 +1,0 @@
-kind: Changed
-body: 'Concurrent preset reads no longer contend on a lock, so a short `Contains` at 10 cores went from 255 to 75 ns.'
-time: 2026-12-24T17:00:06+09:00
-custom:
-  Issue: "293"
