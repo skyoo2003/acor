@@ -41,6 +41,14 @@ func TestDictionaryCLI(t *testing.T) {
 	invoke("", "prune")
 	invoke(`[]`, "replace", "--allow-empty", "--expected-version", string(written.Version))
 }
+func TestDictionaryRejectsMigrationFlags(t *testing.T) {
+	for _, name := range []string{"-dry-run", "-keep-old-keys", "-force"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{name, "dictionary", "status"}, &stdout, &stderr, createService); code != exitCodeUsage {
+			t.Errorf("%s: exit code %d, want %d", name, code, exitCodeUsage)
+		}
+	}
+}
 func TestDictionaryCLIGuards(t *testing.T) {
 	cases := [][]string{
 		{}, {"bogus"}, {"replace"}, {"replace", "--expected-version", "token"}, {"copy-v2", "--expected-version", "token"}, {"list", "--limit", "0"}}

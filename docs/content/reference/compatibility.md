@@ -192,6 +192,11 @@ line naming its replacement, gains no new capability, and is removed no earlier 
 
 Deprecated today: `SchemaV1`, read-only, whose read path is removed no earlier than `v2`.
 
+One default changed after `v1.7.0`. `Create` with `SchemaVersion` unset used to open every
+collection as V2, so an unmigrated V1 collection read as empty without an error. It now opens
+as read-only V1 — see [Schema V1](../schema-v1/#which-schema-opens). Setting `SchemaVersion`
+to `SchemaV2` keeps the old behavior.
+
 ## `v2`
 
 A `v2` would ship as `github.com/skyoo2003/acor/v2`, imported as

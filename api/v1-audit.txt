@@ -35,7 +35,7 @@ field AhoCorasickArgs.Preset Preset	ok	acor.go:313; forces V2 and takes the pres
 field AhoCorasickArgs.ReadTimeout time.Duration	ok	acor.go:282; client.go:87,102. -1 for no timeout is go-redis's own documented value, which the preamble defers to
 field AhoCorasickArgs.RingAddrs map[string]string	ok	acor.go:257; client.go:25-26 selects ring ahead of every other topology and normalizeRingAddrs (client.go:158-169) drops blank names or addresses, with ErrRedisRingAddrs at client.go:64-66
 field AhoCorasickArgs.RollbackTimeout time.Duration	fixed	acor.go:341 described only the V1 add rollback, a path Add can no longer reach (v1_ops.go:52). The reachable use is the V1 flush, which runs on a fresh context bounded by this value (v1_ops.go:118) and ignores the caller's. Doc now leads with that; TestV1FlushIgnoresItsContext pins the consequence
-field AhoCorasickArgs.SchemaVersion int	ok	acor.go:276; 0 or 2 select V2 and 1 opens V1 read-only, matching v1_ops.go:52,59
+field AhoCorasickArgs.SchemaVersion int	fixed	schema.go:51 picks the stored schema for 0, called at acor.go:553 and redis_backed.go:85; 1 opens V1 read-only and 2 opens V2 without detection. TestDefaultSchema* and TestExplicitV2IgnoresV1Keys pin it
 field AhoCorasickArgs.SelfInvalidationCleanupInterval uint64	ok	acor.go:318; set for cached V2 at acor.go:548 and for preset at redis_backed.go:97, so 'applies to both' holds, and invalidation.go:32,56-59 supplies the documented 128 when zero
 field AhoCorasickArgs.WriteTimeout time.Duration	ok	acor.go:284; client.go:88,103, same passthrough as ReadTimeout
 field AhoCorasickInfo.Keywords int	ok	acor.go:398; the SCARD count at v1_ops.go:171, len(keywords) at v2_ops.go:126, and the engine's own count at redis_backed_ops.go:149 all mean stored keywords
@@ -164,8 +164,8 @@ type OperationError struct	ok	errors.go:68; constructed by newOperationError (er
 type ParallelOptions struct	ok	options.go:55; consumed by splitChunks and normalizeParallelOptions, parallel.go:19,89
 type Preset int	fixed	preset.go:18 named a 'feature set' trade-off; the three architectures differ only in speed and memory (preset.go:77-94), while the restrictions - no Suggest, no EnableCache, V2 only - come from preset mode itself at acor.go:454-465 and redis_backed_ops.go:160. Rewritten, and the create-time-only selection made explicit
 type RedisError struct	ok	errors.go:92; constructed by newRedisError (errors.go:115), used at v2_ops.go:108
-var ErrAlreadyV2	ok	migration.go:147 when the collection is already V2
-var ErrCacheRequiresV2	ok	acor.go:503 rejects EnableCache on V1, matching the doc; v1_ops.go:104 records the same constraint
+var ErrAlreadyV2	ok	migration.go:98 from MigrateV1ToV2; v1_ops.go:48 from an instance that detected V1 before another process migrated
+var ErrCacheRequiresV2	ok	acor.go:564 rejects EnableCache on V1, selected or detected
 var ErrCacheWithPreset	ok	acor.go:479 rejects the combination rather than silently dropping the cache, as the doc states
 var ErrConcurrencyConflict	fixed	errors.go:24 said it is returned "when a conflict occurs" and to retry; retryOnConflict (v2_transaction.go:179-196) retries maxRetries times with backoff first, so one lost race never surfaces. Sentence now says retries are already spent; TestConflictSurfacesOnlyAfterRetriesAreSpent pins the count. The batch scope holds too: applyManyAtomic wraps its CAS in the same retryOnConflict (batch_atomic.go:43), and the exhausted conflict then lands in BatchResult.Failed (batch.go:126) or comes back wrapped (batch.go:172,320)
 var ErrEmptyKeyword	fixed	errors.go:11 claimed it is returned for any empty keyword; the single-keyword path reports (0, nil) at redis_backed_ops.go:20,56 and v2_ops.go:81,89, and only batch.go:162,187,311,335 return it. Sentence now names the batch scope; TestEmptyKeywordIsNotAnErrorOutsideBatch pins both halves
@@ -176,7 +176,7 @@ var ErrMigrationRequiresRedis	ok	migration.go:49, reached by both MigrateV1ToV2 
 var ErrNilArgs	ok	acor.go:420 and redis_backed.go:58 guard both construction paths
 var ErrNoDataToMigrate	ok	migration.go:155 when no V1 data is present
 var ErrPresetRequiresRedis	ok	acor.go:471 when hasAnyRedisConfig is false
-var ErrPresetRequiresV2	ok	acor.go:474 when SchemaVersion is SchemaV1
+var ErrPresetRequiresV2	ok	acor.go:487 when SchemaVersion is SchemaV1; redis_backed.go:87 when V1 is detected
 var ErrRedisAddrs	ok	client.go:66 when Addrs holds no usable address
 var ErrRedisAlreadyClosed	ok	acor.go:657 via closeOnce, so the second Close returns it as documented
 var ErrRedisClusterDB	ok	client.go:72 when DB > 0 under cluster mode

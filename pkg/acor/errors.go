@@ -18,7 +18,8 @@ var (
 	ErrEmptyKeyword = errors.New("keyword cannot be empty")
 	// ErrInvalidChunkSize is returned when ParallelOptions.ChunkSize is <= 0.
 	ErrInvalidChunkSize = errors.New("chunk size must be positive")
-	// ErrCacheRequiresV2 is returned when cache is enabled with V1 schema.
+	// ErrCacheRequiresV2 is returned when cache is enabled with V1 schema, whether
+	// selected or detected (see AhoCorasickArgs.SchemaVersion).
 	// Cache functionality requires V2 schema for Pub/Sub invalidation support.
 	ErrCacheRequiresV2 = errors.New("local cache requires V2 schema")
 	// ErrConcurrencyConflict is returned when a V2 write kept losing an optimistic
@@ -38,7 +39,8 @@ var (
 	// ErrPresetRequiresRedis is returned when a Preset is specified without
 	// any Redis address.
 	ErrPresetRequiresRedis = errors.New("Preset requires a Redis address")
-	// ErrPresetRequiresV2 is returned when a Preset is set with SchemaVersion=1.
+	// ErrPresetRequiresV2 is returned when a Preset is set with SchemaVersion=1, or
+	// with SchemaVersion=0 on a collection still stored in V1.
 	ErrPresetRequiresV2 = errors.New("Preset engine requires V2 schema")
 	// ErrSuggestRequiresRedis is returned when Suggest/SuggestIndex is called in
 	// preset mode, which doesn't support prefix-based suggestions.

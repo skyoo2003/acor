@@ -15,6 +15,9 @@ weight: 3
 | `ErrInvalidChunkSize` | Non-positive `ParallelOptions.ChunkSize` | `ChunkSize` is required and must be > 0 |
 | `ErrRedisAlreadyClosed` | Operation on a closed instance | `defer ac.Close()` once, at the owning function's exit |
 | `ErrV1ReadOnly` | `Add`/`Remove` on a V1 collection | Migrate: `acor -name mycollection migrate` |
+| `ErrCacheRequiresV2`, `ErrPresetRequiresV2` | `EnableCache` or `Preset` on a collection still stored in V1 | Migrate first, without `-cache` or `-preset` |
+| `ErrAlreadyV2` from a read or `Flush` | Another process migrated the collection after this instance opened it as V1 | Create a new instance — see [Schema V1](../../reference/schema-v1/#which-schema-opens) |
+| `ErrAlreadyV2` from `migrate`, naming leftover keywords | V2 keywords and V1 keywords are stored side by side | They are not merged. Re-add the V1 keywords you need; `redis-cli smembers '{mycollection}:keyword'` lists them |
 | `ErrSuggestRequiresRedis` | `Suggest` in `Preset` mode | Suggest needs the Redis path; use a non-preset instance for it |
 
 ## Redis connection

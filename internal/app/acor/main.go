@@ -40,7 +40,7 @@ Commands:
   info
   flush
   migrate [options]
-  migrate-rollback
+  migrate-rollback -force (given before the command)
   schema-version
   dictionary list|diff|replace|status|copy-v2|prune [options]
   version
@@ -143,6 +143,7 @@ type commandConfig struct {
 	wholeWord    bool
 	dryRun       bool
 	keepOldKeys  bool
+	force        bool
 }
 
 type argumentMode int
@@ -191,6 +192,7 @@ type commandOptions struct {
 	version          string
 	dryRun           bool
 	keepOldKeys      bool
+	force            bool
 	batchMode        acor.BatchMode
 	parallel         acor.ParallelOptions
 	match            acor.MatchOptions
@@ -237,10 +239,8 @@ func runWithInputVersion(args []string, stdin io.Reader, stdout, stderr io.Write
 		return exitCodeUsage
 	}
 
-	// Both flags live on the single global flag set, so reject them rather than
-	// ignore them: a silently dropped -dry-run turns a preview into a real run.
-	if command != commandMigrate && (commandOpts.dryRun || commandOpts.keepOldKeys) {
-		_, _ = fmt.Fprintf(stderr, "-dry-run and -keep-old-keys only apply to the %q command\n", commandMigrate)
+	if flagErr := validateMigrationFlags(command, commandOpts); flagErr != nil {
+		_, _ = fmt.Fprintln(stderr, flagErr.Error())
 		return exitCodeUsage
 	}
 
@@ -314,6 +314,7 @@ func newFlagSet() (*flag.FlagSet, *commandConfig) {
 			"(scripts without spaces between words, such as CJK, drop nearly every match)")
 	fs.BoolVar(&config.dryRun, "dry-run", false, "migrate: preview migration without making changes")
 	fs.BoolVar(&config.keepOldKeys, "keep-old-keys", false, "migrate: keep V1 keys after migration (for rollback)")
+	fs.BoolVar(&config.force, "force", false, "migrate-rollback: confirm losing keywords added since the migration")
 	fs.Usage = func() {}
 	return fs, config
 }
@@ -356,6 +357,7 @@ func parseArgs(args []string) (*acor.AhoCorasickArgs, *commandOptions, []string,
 	commandOpts := &commandOptions{
 		dryRun:      config.dryRun,
 		keepOldKeys: config.keepOldKeys,
+		force:       config.force,
 		batchMode:   enums.batchMode,
 		parallel: acor.ParallelOptions{
 			Workers:   config.workers,
@@ -541,6 +543,22 @@ func commandArguments(command string, args []string, mode argumentMode) ([]strin
 		}
 	}
 	return args, nil
+}
+
+// validateMigrationFlags rejects migration flags on other commands rather than ignore
+// them, since all flags share one set: a silently dropped -dry-run turns a preview into
+// a real run. It also holds a rollback back until -force confirms the loss.
+func validateMigrationFlags(command string, opts *commandOptions) error {
+	switch {
+	case command != commandMigrate && (opts.dryRun || opts.keepOldKeys):
+		return fmt.Errorf("-dry-run and -keep-old-keys only apply to the %q command", commandMigrate)
+	case command != commandMigrateRollback && opts.force:
+		return fmt.Errorf("-force only applies to the %q command", commandMigrateRollback)
+	case command == commandMigrateRollback && !opts.force:
+		return fmt.Errorf("%s deletes every keyword added since the migration; repeat with -force before the command to confirm", command)
+	default:
+		return nil
+	}
 }
 
 func validateCommandOptions(command string, config *acor.AhoCorasickArgs, opts *commandOptions) error {

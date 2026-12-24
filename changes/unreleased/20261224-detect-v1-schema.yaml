@@ -1,0 +1,5 @@
+kind: Changed
+body: '`Create` with `SchemaVersion` unset now opens an unmigrated V1 collection as read-only V1 instead of an empty V2 one, so writes, `EnableCache` and presets return an error there until `MigrateV1ToV2`. Set `SchemaVersion` to `SchemaV2` for the old behavior.'
+time: 2026-12-24T09:00:00+09:00
+custom:
+  Issue: "290"

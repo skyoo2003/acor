@@ -54,7 +54,7 @@ type AhoCorasickArgs struct {
     Name                            string            // Collection name (required)
     Debug                           bool              // Send the default logger to stdout (ignored when Logger is set)
     Logger                          Logger            // Custom logger (nil disables logging)
-    SchemaVersion                   int               // 0 or 2: V2 (default, optimized); 1: V1 (deprecated)
+    SchemaVersion                   int               // 0: as stored, V2 if new (default); 1: V1 (deprecated); 2: V2
     EnableCache                     bool              // Local caching for Find/FindIndex (V2 only, not with Preset)
     SelfInvalidationCleanupInterval uint64            // Cleanup frequency for self-invalidation map (default: 128)
     CaseSensitive                   bool              // Enable case-sensitive matching (default: false)

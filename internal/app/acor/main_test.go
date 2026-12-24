@@ -627,8 +627,19 @@ func TestRunMigratesV1Collection(t *testing.T) {
 		}
 		return stdout.String()
 	}
+	if out := invoke("find", "he"); !strings.Contains(out, `"matches":["he"]`) {
+		t.Errorf("find before migrate = %s, want he", out)
+	}
+	if out := invoke("schema-version"); !strings.Contains(out, `"schema_version":1`) {
+		t.Errorf("schema-version before migrate = %s, want 1", out)
+	}
 	if out := invoke("-dry-run", "migrate"); !strings.Contains(out, `"keywords":1`) {
 		t.Errorf("dry run = %s, want 1 keyword", out)
+	}
+	invoke("-keep-old-keys", "migrate")
+	invoke("-force", "migrate-rollback")
+	if out := invoke("find", "he"); !strings.Contains(out, `"matches":["he"]`) {
+		t.Errorf("find after rollback = %s, want he", out)
 	}
 	invoke("migrate")
 	if out := invoke("find", "he"); !strings.Contains(out, `"matches":["he"]`) {
@@ -760,6 +771,8 @@ func TestRunRejectsMigrateFlagsOnOtherCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"-dry-run", "flush"},
 		{"-keep-old-keys", "info"},
+		{"-force", "flush"},
+		{"-force", "migrate"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			fake := &fakeService{}
@@ -776,10 +789,24 @@ func TestRunRejectsMigrateFlagsOnOtherCommands(t *testing.T) {
 			if fake.flushCalls != 0 {
 				t.Fatal("expected the command not to run")
 			}
-			if !strings.Contains(stderr.String(), "only apply to") {
+			if !strings.Contains(stderr.String(), " to the ") {
 				t.Fatalf("expected an explanatory error, got %q", stderr.String())
 			}
 		})
+	}
+}
+
+func TestRunMigrateRollbackNeedsForce(t *testing.T) {
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	exitCode := run([]string{"migrate-rollback"}, stdout, stderr, func(*acor.AhoCorasickArgs) (service, error) {
+		t.Error("connected without -force")
+		return &fakeService{}, nil
+	})
+	if exitCode != exitCodeUsage || stdout.Len() != 0 {
+		t.Errorf("exit code %d, stdout %q, want %d and no output", exitCode, stdout.String(), exitCodeUsage)
+	}
+	if !strings.Contains(stderr.String(), "-force") {
+		t.Errorf("stderr %q does not name -force", stderr.String())
 	}
 }
 
@@ -788,7 +815,7 @@ func TestRunMigrateRollbackCommand(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 
-	exitCode := run([]string{"migrate-rollback"}, stdout, stderr, func(*acor.AhoCorasickArgs) (service, error) {
+	exitCode := run([]string{"-force", "migrate-rollback"}, stdout, stderr, func(*acor.AhoCorasickArgs) (service, error) {
 		return fake, nil
 	})
 
@@ -835,7 +862,7 @@ func TestRunCommandServiceErrors(t *testing.T) {
 		{name: "info error", args: []string{"info"}},
 		{name: "flush error", args: []string{"flush"}},
 		{name: "migrate error", args: []string{"migrate"}},
-		{name: "migrate-rollback error", args: []string{"migrate-rollback"}},
+		{name: "migrate-rollback error", args: []string{"-force", "migrate-rollback"}},
 	}
 
 	for _, tt := range tests {

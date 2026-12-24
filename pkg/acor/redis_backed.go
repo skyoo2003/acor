@@ -79,6 +79,19 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 		return nil, err
 	}
 
+	needsInit := true
+	if args.SchemaVersion == 0 {
+		var schema int
+		schema, needsInit, err = detectSchema(ctx, redisClient, args.Name)
+		if err == nil && schema == SchemaV1 {
+			err = ErrPresetRequiresV2
+		}
+		if err != nil {
+			_ = redisClient.Close()
+			return nil, err
+		}
+	}
+
 	storage := newRedisStorage(redisClient)
 	// Background, not ctx: ctx is the construction context (see CreateContext) and
 	// may be request-scoped, while acCtx drives the subscribe, listener, and poller
@@ -104,10 +117,12 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 	// selfSkipSet reads it without synchronization. Zero means the default.
 	ac.selfSkip.cleanupEvery = args.SelfInvalidationCleanupInterval
 
-	if err := ac.initTrie(ctx); err != nil {
-		acCancel()
-		_ = storage.Close()
-		return nil, err
+	if needsInit {
+		if err := ac.initTrie(ctx); err != nil {
+			acCancel()
+			_ = storage.Close()
+			return nil, err
+		}
 	}
 
 	if err := ac.reloadFromRedis(ctx); err != nil {

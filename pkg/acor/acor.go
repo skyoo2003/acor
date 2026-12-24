@@ -92,7 +92,10 @@
 //
 // # Schema Versions
 //
-// V2 (SchemaVersion: 2, default): Optimized schema consolidating a collection
+// With SchemaVersion unset, Create opens the schema the collection is stored in, and
+// V2 for a new collection. See AhoCorasickArgs.SchemaVersion.
+//
+// V2 (SchemaVersion: 2): Optimized schema consolidating a collection
 // into a fixed set of at most 3 keys, whatever the dictionary size. Recommended
 // for every use case. Uses Lua scripts for atomic operations.
 //
@@ -306,10 +309,19 @@ type AhoCorasickArgs struct {
 	// writes to io.Discard.
 	Logger Logger
 	// SchemaVersion specifies the storage schema to use:
-	//   - 0 or 2: V2 schema (default, optimized, at most 3 keys — see SchemaV2)
+	//   - 0: the schema the collection is stored in (default). A collection with V1
+	//     keywords and no V2 data opens as V1, everything else as V2
 	//   - 1: V1 schema (deprecated and read-only — see SchemaV1)
+	//   - 2: V2 schema (optimized, at most 3 keys — see SchemaV2), without looking
+	//     for V1 data
 	//
 	// Any other value is rejected by Create.
+	//
+	// When 0 opens V1, SchemaVersion() reports SchemaV1, Add and Remove return
+	// ErrV1ReadOnly, and Create fails with ErrCacheRequiresV2 if EnableCache is set or
+	// ErrPresetRequiresV2 if a Preset is. Once another process migrates the
+	// collection, reads, Suggest, Info and Flush return ErrAlreadyV2; create a new
+	// instance to continue.
 	//
 	// Selecting 1 opens an existing V1 collection for reading and migration. Add and
 	// Remove return ErrV1ReadOnly, so a new V1 collection can never be populated.
@@ -535,11 +547,15 @@ func createOriginal(ctx context.Context, args *AhoCorasickArgs) (*AhoCorasick, e
 		return nil, err
 	}
 
-	schemaVersion := args.SchemaVersion
+	schemaVersion, needsInit := args.SchemaVersion, true
 	switch schemaVersion {
-	case 0, SchemaV2:
-		schemaVersion = SchemaV2
-	case SchemaV1:
+	case 0:
+		schemaVersion, needsInit, err = detectSchema(ctx, redisClient, args.Name)
+		if err != nil {
+			_ = redisClient.Close()
+			return nil, err
+		}
+	case SchemaV1, SchemaV2:
 	default:
 		_ = redisClient.Close()
 		return nil, fmt.Errorf("unsupported schema version: %d", schemaVersion)
@@ -579,13 +595,15 @@ func createOriginal(ctx context.Context, args *AhoCorasickArgs) (*AhoCorasick, e
 	if schemaVersion == SchemaV2 {
 		ac.ops = ac.newV2Ops(cache)
 	} else {
-		ac.ops = ac.newV1Ops()
+		ac.ops = ac.newV1Ops(args.SchemaVersion == 0)
 	}
 
-	if err := ac.init(ctx); err != nil {
-		ac.cancel()
-		_ = storage.Close()
-		return nil, err
+	if needsInit {
+		if err := ac.init(ctx); err != nil {
+			ac.cancel()
+			_ = storage.Close()
+			return nil, err
+		}
 	}
 
 	if args.EnableCache {
@@ -676,8 +694,9 @@ func (ac *AhoCorasick) newV2Ops(cache *trieCache) operations {
 	}
 }
 
-func (ac *AhoCorasick) newV1Ops() operations {
+func (ac *AhoCorasick) newV1Ops(detected bool) operations {
 	return &v1Operations{
+		detected:        detected,
 		storage:         ac.storage,
 		name:            ac.name,
 		logger:          ac.logger,
