@@ -6,13 +6,14 @@ A user scans text for every keyword in a collection, choosing the shape of the a
 
 - `match-find`, `match-index`, `match-set`, `match-spans`, `match-contains` give the five answer shapes.
 - `match-leftmost` picks non-overlapping whole words.
+- `match-stdin` reads the text from stdin.
 - `match-parallel` scans arguments or stdin in chunks.
 - `match-local` gives the same answers through `-cache` and each `-preset`.
 - `match-suggest` completes a prefix.
 
 ## How to get to it (user POV)
 
-- `acor find|find-index|find-set|find-matches|contains <text>`
+- `acor find|find-index|find-set|find-matches|contains <text>`, or `-` for stdin
 - `acor find-parallel|find-index-parallel <text>`, or `-` for stdin
 - `acor suggest|suggest-index <prefix>`
 - Global flags `-cache`, `-preset speed|balanced|memory-efficient`, `-match-kind`, `-whole-word`
@@ -29,7 +30,9 @@ Preconditions:
 - **Spans.** `$V acor match-spans -name mt find-matches "ushers he"` includes `{"keyword":"hers","start":2,"end":6}`; four matches.
 - **Whole words.** `$V acor match-leftmost -name mt -match-kind leftmost-longest -whole-word find-matches "ushers he"` returns only `{"keyword":"he","start":7,"end":9}`.
 - **Hit and miss.** `$V acor match-hit -name mt contains ushers` prints `{"contains":true}`; `$V acor match-miss -name mt find zzz` prints `{"matches":[]}`, exit 0.
+- **Stdin.** `for c in find find-index find-set find-matches contains; do printf 'ushers he' | $V acor -i match-stdin-$c -name mt $c -; done` prints the same five answers as the arguments above.
 - **Parallel.** `printf 'ushers he\nhis' | $V acor -i match-parallel -name mt -workers 2 -chunk-size 8 -overlap 4 -boundary line find-index-parallel -` prints `{"matches":{"he":[2,7],"hers":[2],"his":[10],"she":[1]}}`: offsets are into the whole text, not the chunk.
+- **Long keyword across chunks.** `K=$(printf 'k%.0s' {1..60})`, `$V acor match-long-seed -name mtlong add "$K"`, then `T=$(printf 'z%.0s' {1..945})$K$(printf 'z%.0s' {1..970})` and `$V acor match-long -name mtlong find-index-parallel "$T"` reports the keyword at `945`.
 - **Cache.** `$V acor match-cache -name mt -cache find "ushers he"` equals the plain `find`.
 - **Presets.** `for p in speed balanced memory-efficient; do $V acor match-$p -name mt -preset $p find "ushers he"; done` equals the plain `find` three times.
 - **Suggest.** `$V acor match-suggest -name mt suggest h` returns `he`, `his`, `hers`.

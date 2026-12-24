@@ -28,7 +28,7 @@ go install github.com/skyoo2003/acor/cmd/acor@latest
 | Suggest | `suggest`, `suggest-index` |
 | Inspect | `info`, `schema-version`, `version` |
 | Migrate | `migrate`, `migrate-rollback` |
-| Dictionary (V3) | `dictionary list\|diff\|replace\|status\|copy-v2\|prune` |
+| Dictionary (V3) | `dictionary list\|find\|diff\|replace\|status\|copy-v2\|prune` |
 
 Flags are deliberately not tabulated here. `acor --help` prints the command list followed
 by the flag set's own defaults, so each flag's description lives exactly once — next to

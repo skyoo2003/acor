@@ -405,12 +405,53 @@ func TestRunFindParallelReadsStdinAndForwardsOptions(t *testing.T) {
 	if fake.lastInput != "hello\nworld\n" {
 		t.Fatalf("unexpected input %q", fake.lastInput)
 	}
-	wantOpts := acor.ParallelOptions{Workers: 3, ChunkSize: 100, Boundary: acor.ChunkBoundaryLine, Overlap: 10}
+	wantOpts := acor.ParallelOptions{Workers: 3, ChunkSize: 100, Boundary: acor.ChunkBoundaryLine, Overlap: 10, AutoOverlap: true}
 	if fake.lastParallelOpts == nil || *fake.lastParallelOpts != wantOpts {
 		t.Fatalf("unexpected parallel options %+v", fake.lastParallelOpts)
 	}
 	if stdout.String() != "{\"matches\":[\"hello\",\"world\"]}\n" {
 		t.Fatalf("unexpected stdout %q", stdout.String())
+	}
+}
+
+// A keyword longer than the default overlap, placed across a chunk boundary.
+func TestRunParallelFindsLongKeywordAcrossChunks(t *testing.T) {
+	server := miniredis.RunT(t)
+	keyword := strings.Repeat("k", 60)
+	text := strings.Repeat("z", 945) + keyword + strings.Repeat("z", 970)
+	invoke := func(args ...string) string {
+		t.Helper()
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		if code := run(append([]string{"-addr", server.Addr()}, args...), stdout, stderr, createService); code != 0 {
+			t.Fatalf("exit code %d, stderr %q", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	invoke("add", keyword)
+	if got, want := invoke("find-parallel", text), `{"matches":["`+keyword+"\"]}\n"; got != want {
+		t.Errorf("find-parallel = %s, want %s", got, want)
+	}
+	if got, want := invoke("find-index-parallel", text), `{"matches":{"`+keyword+"\":[945]}}\n"; got != want {
+		t.Errorf("find-index-parallel = %s, want %s", got, want)
+	}
+}
+
+func TestRunMatchingCommandsReadStdin(t *testing.T) {
+	for command, want := range map[string]string{
+		"find": "from stdin\n", "find-index": "from stdin\n", "find-set": "from stdin\n",
+		"find-matches": "from stdin\n", "contains": "from stdin\n",
+		"find-parallel": "from stdin\n", "find-index-parallel": "from stdin\n",
+		"suggest": "-",
+	} {
+		t.Run(command, func(t *testing.T) {
+			fake := &fakeService{}
+			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+			code := runWithInput([]string{command, "-"}, strings.NewReader("from stdin\n"), stdout, stderr,
+				func(*acor.AhoCorasickArgs) (service, error) { return fake, nil })
+			if code != 0 || fake.lastInput != want {
+				t.Errorf("exit code %d, searched %q, want %q", code, fake.lastInput, want)
+			}
+		})
 	}
 }
 

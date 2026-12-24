@@ -269,7 +269,8 @@ active build, which is what stops continuous writes from starving refresh.
 ## CLI
 
 Global connection and name flags come **before** `dictionary`; the subcommand's own flags
-follow it. Diff and replace read one JSON string array from stdin. Empty replacements and
+follow it. Diff and replace read one JSON string array from stdin. `find` takes the text as one
+argument, or `-` for stdin, and prints the same `matches` array as `acor find-matches`. Empty replacements and
 empty `copy-v2` sources need `--allow-empty`, checked before the target is replaced.
 Results are JSON. `list` returns one page per invocation, and a concurrent generation
 change rejects an older page cursor — hold a `Snapshot` in library code for a long export.
@@ -277,6 +278,7 @@ change rejects an older page cursor — hold a `Snapshot` in library code for a 
 ```sh
 acor -name filter-v3 dictionary status
 acor -name filter-v3 dictionary list --limit 1000
+acor -name filter-v3 dictionary find "hello 한국"
 printf '["한국","hello"]' | acor -name filter-v3 dictionary diff
 printf '["한국","hello"]' | acor -name filter-v3 dictionary replace --expected-version TOKEN
 printf '[]' | acor -name filter-v3 dictionary replace --expected-version TOKEN --allow-empty

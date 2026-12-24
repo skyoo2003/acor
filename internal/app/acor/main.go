@@ -28,11 +28,11 @@ Commands:
   add-many <keyword>... | -
   remove <keyword>
   remove-many <keyword>... | -
-  find <input>
-  find-index <input>
-  find-set <input>
-  find-matches <input>
-  contains <input>
+  find <input> | -
+  find-index <input> | -
+  find-set <input> | -
+  find-matches <input> | -
+  contains <input> | -
   find-parallel <input> | -
   find-index-parallel <input> | -
   suggest <input>
@@ -43,6 +43,7 @@ Commands:
   migrate-rollback -force (given before the command)
   schema-version
   dictionary list|diff|replace|status|copy-v2|prune [options]
+  dictionary find [options] <input> | -
   version
 
 Options:
@@ -166,13 +167,13 @@ var commandSpecs = map[string]commandSpec{
 	commandAddMany:           {runAddMany, argumentsOneOrMore},
 	commandRemove:            {runRemove, argumentsOne},
 	commandRemoveMany:        {runRemoveMany, argumentsOneOrMore},
-	commandFind:              {runFind, argumentsOne},
-	commandFindIndex:         {runFindIndex, argumentsOne},
-	commandFindSet:           {runFindSet, argumentsOne},
-	commandFindMatches:       {runFindMatches, argumentsOne},
-	commandContains:          {runContains, argumentsOne},
-	commandFindParallel:      {runFindParallel, argumentsOne},
-	commandFindIndexParallel: {runFindIndexParallel, argumentsOne},
+	commandFind:              {readsText(runFind), argumentsOne},
+	commandFindIndex:         {readsText(runFindIndex), argumentsOne},
+	commandFindSet:           {readsText(runFindSet), argumentsOne},
+	commandFindMatches:       {readsText(runFindMatches), argumentsOne},
+	commandContains:          {readsText(runContains), argumentsOne},
+	commandFindParallel:      {readsText(runFindParallel), argumentsOne},
+	commandFindIndexParallel: {readsText(runFindIndexParallel), argumentsOne},
 	commandSuggest:           {runSuggest, argumentsOne},
 	commandSuggestIndex:      {runSuggestIndex, argumentsOne},
 	commandInfo:              {runInfo, argumentsNone},
@@ -306,7 +307,7 @@ func newFlagSet() (*flag.FlagSet, *commandConfig) {
 	fs.IntVar(&config.workers, "workers", 0, "Parallel matching workers (0 uses the CPU count)")
 	fs.IntVar(&config.chunkSize, "chunk-size", config.chunkSize, "Parallel matching chunk size in runes")
 	fs.StringVar(&config.boundary, "boundary", config.boundary, "Parallel chunk boundary: word, sentence, or line")
-	fs.IntVar(&config.overlap, "overlap", config.overlap, "Parallel chunk overlap in runes")
+	fs.IntVar(&config.overlap, "overlap", config.overlap, "Minimum parallel chunk overlap in runes (always covers the longest keyword)")
 	fs.StringVar(&config.matchKind, "match-kind", config.matchKind,
 		"find-matches: overlapping or leftmost-longest")
 	fs.BoolVar(&config.wholeWord, "whole-word", false,
@@ -364,6 +365,8 @@ func parseArgs(args []string) (*acor.AhoCorasickArgs, *commandOptions, []string,
 			ChunkSize: config.chunkSize,
 			Boundary:  enums.boundary,
 			Overlap:   config.overlap,
+			// Without it a keyword longer than the overlap is missed at a chunk boundary.
+			AutoOverlap: true,
 		},
 		match: acor.MatchOptions{
 			Kind:      enums.matchKind,
@@ -672,11 +675,15 @@ func runFindMatches(_ io.Reader, stdout io.Writer, ac service, args []string, op
 	if err != nil {
 		return err
 	}
+	return writeJSON(stdout, matchesJSON(matches))
+}
+
+func matchesJSON(matches []acor.Match) map[string][]matchJSON {
 	out := make([]matchJSON, 0, len(matches))
 	for _, m := range matches {
 		out = append(out, matchJSON{Keyword: m.Keyword, Start: m.Start, End: m.End})
 	}
-	return writeJSON(stdout, map[string][]matchJSON{jsonKeyMatches: out})
+	return map[string][]matchJSON{jsonKeyMatches: out}
 }
 
 func runContains(_ io.Reader, stdout io.Writer, ac service, args []string, _ *commandOptions) error {
@@ -695,24 +702,16 @@ func runFindIndex(_ io.Reader, stdout io.Writer, ac service, args []string, _ *c
 	return writeJSON(stdout, map[string]map[string][]int{jsonKeyMatches: matches})
 }
 
-func runFindParallel(stdin io.Reader, stdout io.Writer, ac service, args []string, opts *commandOptions) error {
-	input, err := textInput(stdin, args[0])
-	if err != nil {
-		return err
-	}
-	matches, err := ac.FindParallel(input, &opts.parallel)
+func runFindParallel(_ io.Reader, stdout io.Writer, ac service, args []string, opts *commandOptions) error {
+	matches, err := ac.FindParallel(args[0], &opts.parallel)
 	if err != nil {
 		return err
 	}
 	return writeJSON(stdout, map[string][]string{jsonKeyMatches: matches})
 }
 
-func runFindIndexParallel(stdin io.Reader, stdout io.Writer, ac service, args []string, opts *commandOptions) error {
-	input, err := textInput(stdin, args[0])
-	if err != nil {
-		return err
-	}
-	matches, err := ac.FindIndexParallel(input, &opts.parallel)
+func runFindIndexParallel(_ io.Reader, stdout io.Writer, ac service, args []string, opts *commandOptions) error {
+	matches, err := ac.FindIndexParallel(args[0], &opts.parallel)
 	if err != nil {
 		return err
 	}
@@ -800,6 +799,17 @@ func batchKeywords(stdin io.Reader, args []string) ([]string, error) {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	return lines, nil
+}
+
+// readsText lets a matching command take its text from stdin when the argument is "-".
+func readsText(runner commandRunner) commandRunner {
+	return func(stdin io.Reader, stdout io.Writer, ac service, args []string, opts *commandOptions) error {
+		input, err := textInput(stdin, args[0])
+		if err != nil {
+			return err
+		}
+		return runner(stdin, stdout, ac, []string{input}, opts)
+	}
 }
 
 func textInput(stdin io.Reader, arg string) (string, error) {

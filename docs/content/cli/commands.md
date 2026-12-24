@@ -31,7 +31,9 @@ acor -addr localhost:6379 -match-kind leftmost-longest -whole-word \
 ```
 
 `find-set` reports each keyword once, `contains` stops at the first match, and
-`find-matches` reports each occurrence with its rune span in scan order. `-match-kind` and
+`find-matches` reports each occurrence with its rune span in scan order. Every matching
+command takes its text as one argument, or `-` to read it from stdin; to search for a literal
+`-`, pipe it in. `suggest` and `suggest-index` do not read stdin. `-match-kind` and
 `-whole-word` apply to `find-matches` only.
 
 `-whole-word` assumes a script that separates words with spaces or punctuation. In scripts
@@ -51,7 +53,8 @@ acor -addr localhost:6379 -workers 8 \
   find-index-parallel - < document.txt
 ```
 
-`-boundary` takes `word`, `sentence`, or `line`.
+`-boundary` takes `word`, `sentence`, or `line`. Chunks always overlap by enough to cover the
+longest keyword, so a keyword is found wherever a chunk ends; `-overlap` can only widen that.
 
 ## Local cache and presets
 
@@ -78,7 +81,13 @@ one-shot `find` has no later lookup to reuse it. Preset trade-offs are in
 
 ```bash
 acor -name new-v3-name dictionary list|diff|replace|status|copy-v2|prune
+acor -name new-v3-name dictionary find "text to search"
 ```
+
+`find` and the other commands above do not read a versioned dictionary; only
+`dictionary find` does. `acor dictionary -h` lists the subcommands and
+`acor dictionary <command> -h` the options of one. An option that a subcommand does not use is
+a usage error, and so are the cache, preset, batch, parallel, and matching flags.
 
 Replacement and copying require `--expected-version`; empty replacements and empty V2
 sources require `--allow-empty`. Diff and replace read a JSON string array from stdin.
