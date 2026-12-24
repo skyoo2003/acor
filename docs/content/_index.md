@@ -1,6 +1,6 @@
 ---
 title: ACOR Documentation
-hero_title: Aho-Corasick on Redis, with one API across multiple topologies.
+hero_title: Aho-Corasick for Go, with the dictionary in Redis.
 hero_text: ACOR stores and queries Aho-Corasick patterns in Redis, and reaches you three ways — a Go library, an acor CLI, and an experimental server module speaking HTTP and gRPC. All three drive the same collection, across standalone Redis, Sentinel, Cluster, and Ring.
 ---
 
