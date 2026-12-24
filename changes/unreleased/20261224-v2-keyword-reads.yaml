@@ -1,5 +1,0 @@
-kind: Changed
-body: 'V2 lookups without `EnableCache` read only the keyword list from Redis, not the outputs hash, so an uncached `Find` on 10,000 keywords went from 7.2 ms to 0.5 ms on loopback.'
-time: 2026-12-24T17:00:03+09:00
-custom:
-  Issue: "293"

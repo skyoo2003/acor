@@ -1,5 +1,0 @@
-kind: Changed
-body: '`PresetMemoryEfficient` stores its trie in contiguous arrays: peak memory while updating a 1,000,000-keyword V3 dictionary fell by 42 to 59%, and builds and scans are faster.'
-time: 2026-12-24T17:00:05+09:00
-custom:
-  Issue: "293"

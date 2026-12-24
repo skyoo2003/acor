@@ -1,5 +1,0 @@
-kind: Changed
-body: '`FindParallel` and `FindIndexParallel` split text without converting it to runes, and at 1 MiB now beat serial scans with every preset.'
-time: 2026-12-24T17:00:04+09:00
-custom:
-  Issue: "293"
