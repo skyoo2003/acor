@@ -130,7 +130,8 @@ the lost words while the old master stays up, so set
 ### Moving a Cluster slot pauses writes
 
 While Redis moves the slot of a collection key by key, reads work and writes can fail with
-`TRYAGAIN`. Such a write is not applied. Retry it when the slot has moved.
+`TRYAGAIN`. Retry the write when the slot has moved. If V3 reports `ErrCommitUnknown`,
+[resolve the operation](../../reference/versioned/#ambiguous-commits) first.
 
 ### Ring can lose writes
 

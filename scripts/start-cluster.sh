@@ -1,12 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Start two disposable setups on loopback: a Redis Cluster on ports 7100-7105 (three
-# masters, each with a replica), and a master and a replica on 7200-7201 under the
-# Sentinels on 7300-7302. Stays in the foreground; stopping it stops the nodes. Then run
-#   ACOR_INTEGRATION_CLUSTER_ADDRS=127.0.0.1:7100,127.0.0.1:7101,127.0.0.1:7102 \
-#   ACOR_INTEGRATION_SENTINEL_ADDRS=127.0.0.1:7300,127.0.0.1:7301,127.0.0.1:7302 \
-#     go test -run '^Test(Cluster|Sentinel)' -count=1 -v ./pkg/acor
-# The tests shut masters down, so start this again for every run.
+# Runs disposable Cluster and Sentinel nodes for the failover tests. See CONTRIBUTING.md.
 set -eu
 ports="7100 7101 7102 7103 7104 7105"
 dir=$(mktemp -d /tmp/acor-cluster.XXXXXX)
@@ -15,7 +9,7 @@ pids=""
 trap 'kill $pids 2>/dev/null || true; wait; rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 
-# start runs one node. The tests use DEBUG SLEEP to make a master stop answering.
+# The tests use DEBUG SLEEP to make a master stop answering.
 start() {
   port=$1
   shift
@@ -38,7 +32,6 @@ done
 start 7200
 start 7201 --replicaof 127.0.0.1 7200
 
-# retry runs a check until it passes, for 30 seconds at most.
 retry() {
   tries=0
   until "$@" >/dev/null 2>&1; do

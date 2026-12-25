@@ -16,13 +16,11 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-// integrationAddrs gates the tests that need several disposable nodes. Start them with
-// scripts/start-cluster.sh, and again for every run: the tests stop masters.
 func integrationAddrs(t *testing.T, env string) []string {
 	t.Helper()
 	addrs := os.Getenv(env)
 	if addrs == "" {
-		t.Skip(env + " not set; skipping multi-node test")
+		t.Skip(env + " not set; start the nodes with scripts/start-cluster.sh")
 	}
 	return strings.Split(addrs, ",")
 }
@@ -162,8 +160,6 @@ func TestClusterSlotMigration(t *testing.T) {
 	}
 }
 
-// moveSlot moves the slot of a key to another master, and calls halfway when each node
-// holds a part of the keys.
 func moveSlot(t *testing.T, ctx context.Context, c *redis.ClusterClient, key string, halfway func()) {
 	t.Helper()
 	do := func(node *redis.Client, args ...any) {
@@ -239,8 +235,7 @@ func TestSentinelLostWrites(t *testing.T) {
 }
 
 // A master cut off from its replica still takes writes from the clients that reach it.
-// Redis drops them when the replica is promoted. An instance that polls must then move
-// back to the dictionary that the new master holds, and accept writes.
+// Redis drops them when the replica is promoted.
 func testLostWrites(t *testing.T, args *AhoCorasickArgs, promote func(context.Context, *redis.Client) error) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -251,7 +246,7 @@ func testLostWrites(t *testing.T, args *AhoCorasickArgs, promote func(context.Co
 
 	v2Args := *args
 	v2Args.EnableCache = true
-	// A demoted master keeps the subscription open, so only a poll finds the change.
+	// On Cluster, a demoted master keeps the subscription open, so only a poll finds the change.
 	v2Args.InvalidationPollInterval = opts.PollInterval
 	v2Args.Name = nameOnMaster(t, ctx, v3.client, master)
 	v2, err := Create(&v2Args)
@@ -300,7 +295,6 @@ func testLostWrites(t *testing.T, args *AhoCorasickArgs, promote func(context.Co
 	}
 }
 
-// nameOnMaster returns a V2 collection name whose keys the given master holds.
 func nameOnMaster(t *testing.T, ctx context.Context, client redis.UniversalClient, master *redis.Client) string {
 	t.Helper()
 	c, ok := client.(*redis.ClusterClient)
@@ -319,7 +313,6 @@ func nameOnMaster(t *testing.T, ctx context.Context, client redis.UniversalClien
 	}
 }
 
-// cutReplication gives the replica a password that its master rejects.
 func cutReplication(t *testing.T, ctx context.Context, v *VersionedCollection) *redis.Client {
 	t.Helper()
 	fields := make(map[string]string)
@@ -358,8 +351,7 @@ func TestSentinelFailover(t *testing.T) {
 	})
 }
 
-// A write must resume soon after a master is lost, and none that succeeded may be gone.
-// A stopped master refuses connections. An unresponsive one looks like a node behind a
+// An unresponsive master looks like a node behind a
 // network partition: it answers nobody, then comes back believing it is still the master.
 func testFailover(t *testing.T, args *AhoCorasickArgs) {
 	const silence = 25 * time.Second
@@ -373,9 +365,6 @@ func testFailover(t *testing.T, args *AhoCorasickArgs) {
 	})
 }
 
-// followOutage sends the command that takes the master away, and keeps writing until
-// writes work again and the given time has passed.
-//
 //nolint:gocyclo // One outage is followed from the seed writes to the final word list.
 func followOutage(t *testing.T, args *AhoCorasickArgs, atLeast time.Duration, outage ...any) {
 	t.Helper()
@@ -397,7 +386,6 @@ func followOutage(t *testing.T, args *AhoCorasickArgs, atLeast time.Duration, ou
 			t.Fatal(err)
 		}
 	}
-	// The replica may be the master that an earlier outage took away.
 	if !eventually(t, 30*time.Second, func() bool {
 		return strings.Contains(masterInfo(t, ctx, v, "slave0"), "state=online")
 	}) {

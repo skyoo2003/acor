@@ -328,8 +328,6 @@ jobs:
           go test -bench . -benchtime=1x -run '^$' ./...
           go test -run 'MemoryFootprint|Propagation' ./...
 
-  # A go-redis upgrade once stretched the write outage after a dead master from 10 to
-  # 60 seconds, and no single-node job could notice.
   cluster:
     name: Cluster and Sentinel failover (${{ matrix.image }})
     runs-on: ubuntu-latest
