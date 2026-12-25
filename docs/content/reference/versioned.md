@@ -124,8 +124,10 @@ The same 4,096 bucket IDs route by `bucketID % shardCount`. Each shard's immutab
 chunks and manifest use its own hash tag; a small global manifest orders those shard
 IDs, and the global metadata, active pointer, leases, and receipts keep the original tag.
 Separate tags allow Cluster placement across slots, but distinct shards can collide in
-a slot or share a node. Every Lua operation uses keys from one tag. Live multi-node
-Cluster failover and resharding have not yet been qualified for this release.
+a slot or share a node. Every Lua operation uses keys from one tag. CI runs
+resharding on a six-node Cluster and stops the master that holds the dictionary. Writes must
+resume within 30 seconds without losing one that succeeded. Network partitions, online slot
+migration, and Sentinel failover are not tested.
 
 Connection options reuse the existing
 standalone, Sentinel, Cluster, and Ring clients; only the connection fields and `Name`

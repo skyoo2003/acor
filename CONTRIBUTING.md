@@ -103,6 +103,14 @@ With race detection:
 make race
 ```
 
+Against a real six-node Redis Cluster, which needs `redis-server` and `redis-cli`. One test
+stops a master, so start a new cluster for each run:
+```sh
+sh scripts/start-cluster.sh   # in another terminal, until it prints "cluster ready"
+ACOR_INTEGRATION_CLUSTER_ADDRS=127.0.0.1:7100,127.0.0.1:7101,127.0.0.1:7102 \
+  go test -run TestCluster -count=1 -v ./pkg/acor
+```
+
 ### Building
 
 ```sh

@@ -328,6 +328,30 @@ jobs:
           go test -bench . -benchtime=1x -run '^$' ./...
           go test -run 'MemoryFootprint|Propagation' ./...
 
+  # A go-redis upgrade once stretched the write outage after a dead master from 10 to
+  # 60 seconds, and no single-node job could notice.
+  cluster:
+    name: Cluster failover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # checkout v7
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # setup-go v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      # Host networking, because the nodes announce their own addresses to the client.
+      - name: Start a six-node cluster
+        run: |
+          docker run -d --name cluster --network host \
+            -v "$PWD/scripts/start-cluster.sh:/start-cluster.sh:ro" redis:8 sh /start-cluster.sh
+          timeout 90 sh -c 'until docker logs cluster 2>&1 | grep -q "cluster ready"; do sleep 1; done' ||
+            { docker logs cluster; exit 1; }
+      - name: Run cluster and failover tests
+        env:
+          ACOR_INTEGRATION_CLUSTER_ADDRS: 127.0.0.1:7100,127.0.0.1:7101,127.0.0.1:7102
+        run: go test -race -run '^TestCluster(V2Modes|V3Reshard|Failover)$' -count=1 -v ./pkg/acor
+
   containers:
     name: Release container (${{ matrix.arch }})
     runs-on: ubuntu-latest
