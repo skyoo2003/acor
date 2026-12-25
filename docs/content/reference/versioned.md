@@ -126,8 +126,8 @@ IDs, and the global metadata, active pointer, leases, and receipts keep the orig
 Separate tags allow Cluster placement across slots, but distinct shards can collide in
 a slot or share a node. Every Lua operation uses keys from one tag. CI runs
 resharding on a six-node Cluster. On that Cluster and under Sentinel, it also stops the master
-that holds the dictionary, and makes one unresponsive for 15 seconds. Writes must resume within
-30 seconds without losing one that succeeded. Online slot migration is not tested, nor is a
+that holds the dictionary, and makes one unresponsive for 25 seconds. Writes must resume within
+45 seconds without losing one that succeeded. Online slot migration is not tested, nor is a
 partition in which clients still reach the old master: see
 [failover can lose the last writes](../../operations/deployment/#failover-can-lose-the-last-writes).
 

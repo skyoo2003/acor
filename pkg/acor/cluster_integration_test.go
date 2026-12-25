@@ -111,7 +111,7 @@ func TestSentinelFailover(t *testing.T) {
 // A stopped master refuses connections. An unresponsive one looks like a node behind a
 // network partition: it answers nobody, then comes back believing it is still the master.
 func testFailover(t *testing.T, args *AhoCorasickArgs) {
-	const silence = 15 * time.Second
+	const silence = 25 * time.Second
 	t.Run("unresponsive", func(t *testing.T) {
 		args.Name = "failover-unresponsive"
 		followOutage(t, args, silence+5*time.Second, "debug", "sleep", silence.Seconds())
@@ -171,7 +171,7 @@ func followOutage(t *testing.T, args *AhoCorasickArgs, atLeast time.Duration, ou
 	}
 	recovery := time.Since(start)
 	t.Logf("writes resumed after %v", recovery.Round(100*time.Millisecond))
-	if err != nil || recovery > 30*time.Second {
+	if err != nil || recovery > 45*time.Second {
 		t.Fatalf("writes took %v to resume: %v", recovery, err)
 	}
 	if masterInfo(t, ctx, v, "tcp_port") == before {

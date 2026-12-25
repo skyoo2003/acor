@@ -73,7 +73,7 @@ dir $dir/$port
 logfile $dir/$port/log
 sentinel monitor mymaster 127.0.0.1 7200 2
 sentinel down-after-milliseconds mymaster 3000
-sentinel failover-timeout mymaster 5000
+sentinel failover-timeout mymaster 2000
 EOF
   redis-server "$dir/$port/conf" --sentinel &
   pids="$pids $!"
