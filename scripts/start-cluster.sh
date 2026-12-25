@@ -25,12 +25,14 @@ start() {
   pids="$pids $!"
 }
 
-# Recent Redis refuses to start an unencrypted cluster bus without
-# cluster-bus-port-protected-mode no. It is safe here, on loopback.
+# Recent Redis refuses to start an unencrypted cluster bus without this option, and
+# Valkey does not know it. It is safe here, on loopback.
+bus="--cluster-bus-port-protected-mode no"
+case $(redis-server --version) in Valkey*) bus="" ;; esac
 nodes=""
 for port in $ports; do
-  start "$port" --cluster-enabled yes --cluster-node-timeout 3000 \
-    --cluster-bus-port-protected-mode no
+  # shellcheck disable=SC2086 # one word per argument
+  start "$port" --cluster-enabled yes --cluster-node-timeout 3000 $bus
   nodes="$nodes 127.0.0.1:$port"
 done
 start 7200

@@ -127,9 +127,10 @@ Separate tags allow Cluster placement across slots, but distinct shards can coll
 a slot or share a node. Every Lua operation uses keys from one tag. CI runs
 resharding on a six-node Cluster. On that Cluster and under Sentinel, it also stops the master
 that holds the dictionary, and makes one unresponsive for 25 seconds. Writes must resume within
-45 seconds without losing one that succeeded. Online slot migration is not tested, nor is a
-partition in which clients still reach the old master: see
+45 seconds without losing one that succeeded. It also moves slots while the dictionary is in
+use, and promotes a replica that missed a write: see
 [failover can lose the last writes](../../operations/deployment/#failover-can-lose-the-last-writes).
+The same tests run on Valkey.
 
 Connection options reuse the existing
 standalone, Sentinel, Cluster, and Ring clients; only the connection fields and `Name`

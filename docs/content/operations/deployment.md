@@ -118,10 +118,19 @@ ACOR keys have no expiry, so an `allkeys-*` policy can evict them when memory ru
 
 Redis replicates after it answers. If a master takes writes while it is cut off from its
 replica, and the replica is then promoted, those writes are gone although ACOR reported
-success. Running instances move to the older dictionary by themselves: V2 at the next read
-that reaches Redis, V3 at the next poll, 30 seconds by default. To limit the loss, set
-`min-replicas-to-write 1` and `min-replicas-max-lag`, so that a master without a replica
-refuses writes. After a failover, check that your latest changes are still there.
+success. To limit the loss, set `min-replicas-to-write 1` and `min-replicas-max-lag`, so that
+a master without a replica refuses writes. After a failover, check that your latest changes
+are still there.
+
+Running instances then move to the older dictionary. Plain V2 does so at the next read, and V3
+at the next poll, 30 seconds by default. A `Preset` or `EnableCache` instance can keep serving
+the lost words while the old master stays up, so set
+[`InvalidationPollInterval`](../../guides/redis-backed-engine/#invalidation-safety).
+
+### Moving a Cluster slot pauses writes
+
+While Redis moves the slot of a collection key by key, reads work and writes can fail with
+`TRYAGAIN`. Such a write is not applied. Retry it when the slot has moved.
 
 ### Ring can lose writes
 

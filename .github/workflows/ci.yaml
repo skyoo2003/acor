@@ -331,8 +331,12 @@ jobs:
   # A go-redis upgrade once stretched the write outage after a dead master from 10 to
   # 60 seconds, and no single-node job could notice.
   cluster:
-    name: Cluster and Sentinel failover
+    name: Cluster and Sentinel failover (${{ matrix.image }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["redis:8", "valkey/valkey:8"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # checkout v7
       - name: Set up Go
@@ -344,14 +348,14 @@ jobs:
       - name: Start a six-node cluster and three sentinels
         run: |
           docker run -d --name cluster --network host \
-            -v "$PWD/scripts/start-cluster.sh:/start-cluster.sh:ro" redis:8 sh /start-cluster.sh
+            -v "$PWD/scripts/start-cluster.sh:/start-cluster.sh:ro" ${{ matrix.image }} sh /start-cluster.sh
           timeout 90 sh -c 'until docker logs cluster 2>&1 | grep -q "cluster ready"; do sleep 1; done' ||
             { docker logs cluster; exit 1; }
       - name: Run cluster, sentinel and failover tests
         env:
           ACOR_INTEGRATION_CLUSTER_ADDRS: 127.0.0.1:7100,127.0.0.1:7101,127.0.0.1:7102
           ACOR_INTEGRATION_SENTINEL_ADDRS: 127.0.0.1:7300,127.0.0.1:7301,127.0.0.1:7302
-        run: go test -race -run '^Test(Cluster(V2Modes|V3Reshard|Failover)|SentinelFailover)$' -count=1 -v ./pkg/acor
+        run: go test -race -run '^Test(Cluster(V2Modes|V3Reshard|SlotMigration|LostWrites|Failover)|Sentinel(LostWrites|Failover))$' -count=1 -v ./pkg/acor
 
   containers:
     name: Release container (${{ matrix.arch }})
