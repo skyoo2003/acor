@@ -84,7 +84,7 @@ func TestSubscribeInvalidations_DeliversPayloads(t *testing.T) {
 	got := make(chan string, 1)
 	stopCh := make(chan struct{})
 
-	pubsub, err := subscribeInvalidations(context.Background(), stubSubStorage{sub: sub},
+	pubsub, err := subscribeInvalidations(context.Background(), context.Background(), stubSubStorage{sub: sub},
 		"coll", stopCh, func(payload string) { got <- payload })
 	if err != nil {
 		t.Fatalf("subscribeInvalidations failed: %v", err)
@@ -111,7 +111,7 @@ func TestSubscribeInvalidations_ReceiveErrorClosesSubscription(t *testing.T) {
 	sub := newStubSubscription()
 	sub.receiveErr = wantErr
 
-	pubsub, err := subscribeInvalidations(context.Background(), stubSubStorage{sub: sub},
+	pubsub, err := subscribeInvalidations(context.Background(), context.Background(), stubSubStorage{sub: sub},
 		"coll", make(chan struct{}), func(string) { t.Error("onMessage called after Receive error") })
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("got error %v, want %v", err, wantErr)
@@ -130,7 +130,7 @@ func TestSubscribeInvalidations_StopsOnStopCh(t *testing.T) {
 	sub := newStubSubscription()
 	stopCh := make(chan struct{})
 
-	if _, err := subscribeInvalidations(context.Background(), stubSubStorage{sub: sub},
+	if _, err := subscribeInvalidations(context.Background(), context.Background(), stubSubStorage{sub: sub},
 		"coll", stopCh, func(string) {}); err != nil {
 		t.Fatalf("subscribeInvalidations failed: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSubscribeInvalidations_StopsOnContextCancel(t *testing.T) {
 	sub := newStubSubscription()
 	ctx, cancel := context.WithCancel(context.Background())
 
-	if _, err := subscribeInvalidations(ctx, stubSubStorage{sub: sub},
+	if _, err := subscribeInvalidations(context.Background(), ctx, stubSubStorage{sub: sub},
 		"coll", make(chan struct{}), func(string) {}); err != nil {
 		t.Fatalf("subscribeInvalidations failed: %v", err)
 	}

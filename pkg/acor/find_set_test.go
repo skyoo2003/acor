@@ -3,6 +3,7 @@
 package acor
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -254,20 +255,24 @@ func TestAddManyReportsCaseFoldedWrites(t *testing.T) {
 	}
 }
 
-// TestAddInvalidUTF8Keyword pins that planning a keyword carrying invalid UTF-8
-// does not panic. Prefixes are sliced at rune boundaries, and utf8.RuneLen of the
-// RuneError such a byte decodes to is 3 — enough to slice past the end.
-func TestAddInvalidUTF8Keyword(t *testing.T) {
-	ac := newSetTestAC(t, PresetBalanced) // case-sensitive: the bytes survive normalization
-	if _, err := ac.Add("a\xff"); err != nil {
-		t.Fatalf("Add(invalid UTF-8) error: %v", err)
-	}
-	got, err := ac.Find("xa\xffy")
-	if err != nil {
-		t.Fatalf("Find error: %v", err)
-	}
-	if !slices.Contains(got, "a\xff") {
-		t.Errorf("Find = %q, want the invalid-UTF-8 keyword reported", got)
+// TestInvalidUTF8KeywordIsRejected pins that a keyword JSON cannot store is refused.
+// Stored, it would come back as "a\ufffd" and match unrelated invalid bytes.
+func TestInvalidUTF8KeywordIsRejected(t *testing.T) {
+	for _, preset := range []Preset{PresetNone, PresetBalanced} {
+		ac := newSetTestAC(t, preset) // case-sensitive: the bytes survive normalization
+		if _, err := ac.Add("a\xff"); !errors.Is(err, ErrInvalidKeyword) {
+			t.Fatalf("Add error = %v, want ErrInvalidKeyword", err)
+		}
+		if _, err := ac.AddMany([]string{"ok", "a\xff"}, &BatchOptions{Mode: BatchModeTransactional}); !errors.Is(err, ErrInvalidKeyword) {
+			t.Fatalf("transactional AddMany error = %v, want ErrInvalidKeyword", err)
+		}
+		result, err := ac.AddMany([]string{"ok", "a\xff"}, nil)
+		if err != nil || !slices.Equal(result.Added, []string{"ok"}) || len(result.Failed) != 1 {
+			t.Fatalf("AddMany = %+v, %v, want only ok added", result, err)
+		}
+		if got, err := ac.Find("ok a\xff a\xc0"); err != nil || !slices.Equal(got, []string{"ok"}) {
+			t.Fatalf("Find = %q, %v, want [ok]", got, err)
+		}
 	}
 }
 

@@ -60,7 +60,7 @@ func TestComputeOutputs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.state, func(t *testing.T) {
-			got := computeOutputs(tt.state, prefixSet, keywordSet)
+			got := computeOutputs(tt.state, prefixSet, newKeywordIndex(keywordSet))
 			if len(got) != len(tt.want) {
 				t.Fatalf("computeOutputs(%q) = %v, want %v", tt.state, got, tt.want)
 			}

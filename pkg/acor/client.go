@@ -92,6 +92,8 @@ func universalOptions(args *AhoCorasickArgs, addrs []string) *redis.UniversalOpt
 		WriteTimeout: args.WriteTimeout,
 		MaxRetries:   args.MaxRetries,
 		PoolSize:     args.PoolSize,
+		// Without it go-redis ignores the caller's deadline while it waits on a socket.
+		ContextTimeoutEnabled: true,
 	}
 }
 
@@ -107,6 +109,8 @@ func newRingRedisClient(args *AhoCorasickArgs, ringAddrs map[string]string) redi
 		WriteTimeout: args.WriteTimeout,
 		MaxRetries:   args.MaxRetries,
 		PoolSize:     args.PoolSize,
+
+		ContextTimeoutEnabled: true,
 	})
 }
 

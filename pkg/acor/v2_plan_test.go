@@ -23,7 +23,7 @@ func fullOutputs(keywords []string) (prefixes []string, outputs map[string][]str
 	}
 	outputs = map[string][]string{}
 	for p := range prefixSet {
-		if outs := computeOutputs(p, prefixSet, keywordSet); len(outs) > 0 {
+		if outs := computeOutputs(p, prefixSet, newKeywordIndex(keywordSet)); len(outs) > 0 {
 			outputs[p] = outs
 		}
 	}

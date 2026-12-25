@@ -156,12 +156,12 @@ func startPresetRead(ac *AhoCorasick, ctx context.Context) <-chan error {
 	go func() { _, err := ac.FindContext(ctx, "old new"); ch <- err }()
 	return ch
 }
-func awaitPresetWaiters(t *testing.T, rb *redisBackedAC, n int) {
+func awaitPresetWaiters(t *testing.T, rb *redisBackedAC) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		rb.mu.RLock()
-		ok := rb.reload != nil && rb.reload.waiters == n
+		ok := rb.reload != nil && rb.reload.waiters == 2
 		rb.mu.RUnlock()
 		if ok {
 			return
@@ -178,7 +178,7 @@ func TestPresetReloadIndependentCancellation(t *testing.T) {
 	first := startPresetRead(ac, ctx)
 	workCtx := <-s.started
 	second := startPresetRead(ac, context.Background())
-	awaitPresetWaiters(t, rb, 2)
+	awaitPresetWaiters(t, rb)
 	cancel()
 	if err := awaitPresetError(t, first); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestPresetReloadAllCancelAndClose(t *testing.T) {
 			first := startPresetRead(ac, ctx)
 			workCtx := <-s.started
 			second := startPresetRead(ac, ctx)
-			awaitPresetWaiters(t, rb, 2)
+			awaitPresetWaiters(t, rb)
 			if closeInstance {
 				if err := ac.Close(); err != nil {
 					t.Fatal(err)
@@ -246,7 +246,7 @@ func TestPresetReloadFailureSharedAndRetry(t *testing.T) {
 	first := startPresetRead(ac, context.Background())
 	<-s.started
 	second := startPresetRead(ac, context.Background())
-	awaitPresetWaiters(t, rb, 2)
+	awaitPresetWaiters(t, rb)
 	close(s.release)
 	for _, ch := range []<-chan error{first, second} {
 		if err := awaitPresetError(t, ch); !errors.Is(err, s.failure) {
@@ -313,8 +313,9 @@ func TestPresetReloadRejectsObsoleteSnapshot(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %v want %v", got, want)
 			}
-			if s.calls.Load() < 2 {
-				t.Fatal("obsolete reload was not retried")
+			// A local write installs its own engine; only a peer's needs another read.
+			if action == "invalidate" && s.calls.Load() < 2 {
+				t.Fatal("obsolete reload was served to a later read")
 			}
 		})
 	}

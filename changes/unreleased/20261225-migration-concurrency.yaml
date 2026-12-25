@@ -1,0 +1,5 @@
+kind: Documentation
+body: '`MigrateV1ToV2` and `RollbackToV1` are documented as unsafe to run while the same instance is in use.'
+time: 2026-12-25T14:07:00+09:00
+custom:
+  Issue: "298"

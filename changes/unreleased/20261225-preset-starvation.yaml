@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`Preset` searches finish while other processes write constantly, where they could wait forever before.'
+time: 2026-12-25T14:04:00+09:00
+custom:
+  Issue: "298"

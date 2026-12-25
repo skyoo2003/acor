@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
@@ -45,6 +46,8 @@ const (
 
 	migrationLockKeySuffix = ":migration_lock"
 	migrationLockTTL       = 300 * time.Second
+
+	migrationReadBatch = 1000
 )
 
 // requireRedisBacked rejects the migration entry points in preset mode, where
@@ -131,6 +134,29 @@ func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) 
 	return err
 }
 
+// eachSet calls fn with the members of every nonempty set named by names. It reads
+// them in batches: one round trip each made a large migration outlast its lock.
+func (ac *AhoCorasick) eachSet(names []string, key func(collection, name string) string, fn func(name string, members []string)) error {
+	for batch := range slices.Chunk(names, migrationReadBatch) {
+		replies := make([]*redis.StringSliceCmd, len(batch))
+		_, err := ac.redisClient.Pipelined(ac.ctx, func(pipe redis.Pipeliner) error {
+			for i, name := range batch {
+				replies[i] = pipe.SMembers(ac.ctx, key(ac.name, name))
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range batch {
+			if members := replies[i].Val(); len(members) > 0 {
+				fn(name, members)
+			}
+		}
+	}
+	return nil
+}
+
 // MigrateV1ToV2 migrates the collection from V1 schema to V2 schema.
 // V2 offers better performance and occupies at most 3 Redis keys instead of a
 // count that grows with the dictionary — see SchemaV2 for which of the three a
@@ -170,6 +196,9 @@ func (ac *AhoCorasick) commitMigration(owner string, swap func(redis.Pipeliner) 
 //	    log.Fatal(err)
 //	}
 //	fmt.Printf("Migrated %d keywords in %dms\n", result.Keywords, result.DurationMs)
+//
+// Do not call any other method of this instance while the migration runs: it switches
+// the instance to V2 without locking. Other instances are safe to use.
 //
 // Returns ErrMigrationRequiresRedis when the instance was created with a Preset:
 // preset mode holds no Redis client for the V1 key walk.
@@ -247,17 +276,14 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 
 	outputs := make(map[string][]string)
 	outputCount := 0
-	for _, prefix := range prefixes {
-		outs, outErr := ac.redisClient.SMembers(ac.ctx, outputKey(ac.name, prefix)).Result()
-		if outErr != nil && outErr != redis.Nil {
-			result.Status = migrationStatusError
-			result.ErrorMessage = outErr.Error()
-			return result, outErr
-		}
-		if len(outs) > 0 {
-			outputs[prefix] = outs
-			outputCount++
-		}
+	err = ac.eachSet(prefixes, outputKey, func(prefix string, outs []string) {
+		outputs[prefix] = outs
+		outputCount++
+	})
+	if err != nil {
+		result.Status = migrationStatusError
+		result.ErrorMessage = err.Error()
+		return result, err
 	}
 	result.OutputsKeys = outputCount
 
@@ -267,17 +293,14 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 
 	nodes := make(map[string][]string)
 	nodeCount := 0
-	for _, kw := range keywords {
-		n, nodeErr := ac.redisClient.SMembers(ac.ctx, nodeKey(ac.name, kw)).Result()
-		if nodeErr != nil && nodeErr != redis.Nil {
-			result.Status = migrationStatusError
-			result.ErrorMessage = nodeErr.Error()
-			return result, nodeErr
-		}
-		if len(n) > 0 {
-			nodes[kw] = n
-			nodeCount++
-		}
+	err = ac.eachSet(keywords, nodeKey, func(kw string, n []string) {
+		nodes[kw] = n
+		nodeCount++
+	})
+	if err != nil {
+		result.Status = migrationStatusError
+		result.ErrorMessage = err.Error()
+		return result, err
 	}
 	result.NodesKeys = nodeCount
 
@@ -438,6 +461,8 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 //
 // Weigh it against simply not migrating: rolling back is not free and does not
 // restore the state the instance had before MigrateV1ToV2 ran.
+//
+// As with MigrateV1ToV2, do not use this instance from elsewhere while it runs.
 //
 // Returns ErrMigrationRequiresRedis when the instance was created with a Preset,
 // for the reason MigrateV1ToV2 documents.

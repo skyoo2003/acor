@@ -63,9 +63,10 @@ func planAddMany(snap *trieSnapshot, keywords []string) (outputs map[string][]st
 		return nil, nil
 	}
 
+	index := newKeywordIndex(keywordSet)
 	outputs = make(map[string][]string)
 	for _, prefix := range newPrefixes {
-		if outs := computeOutputs(prefix, prefixSet, keywordSet); len(outs) > 0 {
+		if outs := computeOutputs(prefix, prefixSet, index); len(outs) > 0 {
 			outputs[prefix] = outs
 		}
 	}
@@ -76,11 +77,12 @@ func planAddMany(snap *trieSnapshot, keywords []string) (outputs map[string][]st
 	for _, keyword := range added {
 		addedSet[keyword] = struct{}{}
 	}
+	addedIndex := newKeywordIndex(addedSet)
 	for _, prefix := range snap.Prefixes {
-		if !hasSuffixIn(prefix, addedSet) {
+		if !hasSuffixIn(prefix, addedIndex) {
 			continue
 		}
-		if outs := computeOutputs(prefix, prefixSet, keywordSet); len(outs) > 0 {
+		if outs := computeOutputs(prefix, prefixSet, index); len(outs) > 0 {
 			outputs[prefix] = outs
 		}
 	}
@@ -135,12 +137,13 @@ func planRemoveMany(snap *trieSnapshot, keywords []string) (outputs map[string][
 		}
 	}
 
+	index := newKeywordIndex(keywordSet)
 	outputs = make(map[string][]string)
 	for _, prefix := range newPrefixes {
 		if prefix == "" {
 			continue
 		}
-		if outs := computeOutputs(prefix, prefixSet, keywordSet); len(outs) > 0 {
+		if outs := computeOutputs(prefix, prefixSet, index); len(outs) > 0 {
 			outputs[prefix] = outs
 		}
 	}
@@ -167,10 +170,38 @@ func eachPrefix(keyword string, fn func(prefix string)) {
 	}
 }
 
-// hasSuffixIn reports whether state or one of its proper suffixes is in set.
-func hasSuffixIn(state string, set map[string]struct{}) bool {
+// keywordIndex looks up suffixes. A map lookup hashes the whole string, so trying
+// every suffix of a long state is quadratic in its length. Only a suffix as long as
+// some keyword can be one, and lengths rules out the rest without hashing.
+type keywordIndex struct {
+	set     map[string]struct{}
+	lengths []bool
+}
+
+func newKeywordIndex(set map[string]struct{}) keywordIndex {
+	longest := 0
+	for kw := range set {
+		longest = max(longest, len(kw))
+	}
+	lengths := make([]bool, longest+1)
+	for kw := range set {
+		lengths[len(kw)] = true
+	}
+	return keywordIndex{set: set, lengths: lengths}
+}
+
+func (k keywordIndex) has(s string) bool {
+	if len(s) >= len(k.lengths) || !k.lengths[len(s)] {
+		return false
+	}
+	_, ok := k.set[s]
+	return ok
+}
+
+// hasSuffixIn reports whether state or one of its proper suffixes is in keywords.
+func hasSuffixIn(state string, keywords keywordIndex) bool {
 	for byteOff := range state {
-		if _, ok := set[state[byteOff:]]; ok {
+		if keywords.has(state[byteOff:]) {
 			return true
 		}
 	}
@@ -180,10 +211,10 @@ func hasSuffixIn(state string, set map[string]struct{}) bool {
 // computeOutputs returns every keyword that ends at state: state itself when it
 // is a keyword, plus each proper suffix of state that is both a live prefix and
 // a keyword (the outputs reachable by following failure links).
-func computeOutputs(state string, prefixSet, keywordSet map[string]struct{}) []string {
+func computeOutputs(state string, prefixSet map[string]struct{}, keywords keywordIndex) []string {
 	var outputs []string
 
-	if _, isKeyword := keywordSet[state]; isKeyword {
+	if keywords.has(state) {
 		outputs = append(outputs, state)
 	}
 
@@ -196,10 +227,10 @@ func computeOutputs(state string, prefixSet, keywordSet map[string]struct{}) []s
 			continue
 		}
 		failState := state[byteOff:]
-		if _, isPrefix := prefixSet[failState]; !isPrefix {
+		if !keywords.has(failState) {
 			continue
 		}
-		if _, isKeyword := keywordSet[failState]; isKeyword {
+		if _, isPrefix := prefixSet[failState]; isPrefix {
 			outputs = append(outputs, failState)
 		}
 	}

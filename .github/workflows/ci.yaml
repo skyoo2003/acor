@@ -205,6 +205,9 @@ jobs:
           go test -fuzz=FuzzFind -fuzztime=30s ./pkg/acor
           go test -fuzz=FuzzAdd -fuzztime=30s ./pkg/acor
           go test -fuzz=FuzzScanLeftmostParity -fuzztime=30s ./pkg/acor
+          go test -fuzz=FuzzSplitChunks -fuzztime=30s ./pkg/acor
+          go test -fuzz=FuzzKeywordRoundTrip -fuzztime=30s ./pkg/acor
+          go test -fuzz=FuzzVersionedNormalization -fuzztime=30s ./pkg/acor
       - name: Run build
         run: make build
       # `make build` is not a gate on the release: it builds ./cmd/acor while

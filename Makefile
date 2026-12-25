@@ -90,6 +90,8 @@ fuzz:
 	@go test -fuzz=FuzzAdd -fuzztime=30s ./pkg/acor
 	@go test -fuzz=FuzzScanLeftmostParity -fuzztime=30s ./pkg/acor
 	@go test -fuzz=FuzzSplitChunks -fuzztime=30s ./pkg/acor
+	@go test -fuzz=FuzzKeywordRoundTrip -fuzztime=30s ./pkg/acor
+	@go test -fuzz=FuzzVersionedNormalization -fuzztime=30s ./pkg/acor
 
 # Timing evidence for docs/content/reference/benchmarks.md. Set
 # ACOR_INTEGRATION_ADDR to also run the real-server benchmarks; without it only

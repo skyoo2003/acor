@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'Opening a V3 collection whose metadata key was evicted returns `ErrVersionedCorrupt` instead of replacing the dictionary with an empty one.'
+time: 2026-12-25T14:01:00+09:00
+custom:
+  Issue: "298"

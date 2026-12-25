@@ -5,6 +5,7 @@ package acor
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -109,8 +110,12 @@ type redisSubscription struct {
 	closeOnce sync.Once
 }
 
+// subscribeTimeout bounds the wait for a subscription to be confirmed, which
+// otherwise lasts as long as an unresponsive connection stays open.
+const subscribeTimeout = 5 * time.Second
+
 func (s *redisSubscription) Receive(ctx context.Context) error {
-	_, err := s.pubsub.Receive(ctx)
+	_, err := s.pubsub.ReceiveTimeout(ctx, subscribeTimeout)
 	return err
 }
 

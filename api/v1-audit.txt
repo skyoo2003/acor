@@ -167,9 +167,11 @@ type RedisError struct	ok	errors.go:92; constructed by newRedisError (errors.go:
 var ErrAlreadyV2	ok	migration.go:98 from MigrateV1ToV2; v1_ops.go:48 from an instance that detected V1 before another process migrated
 var ErrCacheRequiresV2	ok	acor.go:564 rejects EnableCache on V1, selected or detected
 var ErrCacheWithPreset	ok	acor.go:479 rejects the combination rather than silently dropping the cache, as the doc states
+var ErrCollectionMissing	ok	v2_transaction.go:93 when neither the trie nor V1 keywords exist; TestMissingCollectionIsNotEmpty covers reads, writes and Flush in every V2 mode
 var ErrConcurrencyConflict	fixed	errors.go:24 said it is returned "when a conflict occurs" and to retry; retryOnConflict (v2_transaction.go:179-196) retries maxRetries times with backoff first, so one lost race never surfaces. Sentence now says retries are already spent; TestConflictSurfacesOnlyAfterRetriesAreSpent pins the count. The batch scope holds too: applyManyAtomic wraps its CAS in the same retryOnConflict (batch_atomic.go:43), and the exhausted conflict then lands in BatchResult.Failed (batch.go:126) or comes back wrapped (batch.go:172,320)
 var ErrEmptyKeyword	fixed	errors.go:11 claimed it is returned for any empty keyword; the single-keyword path reports (0, nil) at redis_backed_ops.go:20,56 and v2_ops.go:81,89, and only batch.go:162,187,311,335 return it. Sentence now names the batch scope; TestEmptyKeywordIsNotAnErrorOutsideBatch pins both halves
 var ErrInvalidChunkSize	ok	returned for ChunkSize <= 0 at context_ops.go:127,177, both parallel entry points
+var ErrInvalidKeyword	ok	v2_ops.go:87, redis_backed_ops.go:24 and batch.go:86; TestInvalidUTF8KeywordIsRejected
 var ErrInvalidName	ok	acor.go:423 and redis_backed.go:61 reject a name containing ':'
 var ErrMigrationInProg	ok	migration.go:124 when a migration lock is already held
 var ErrMigrationRequiresRedis	ok	migration.go:49, reached by both MigrateV1ToV2 and RollbackToV1 per migration.go:101,350

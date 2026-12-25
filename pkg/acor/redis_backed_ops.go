@@ -4,6 +4,7 @@ package acor
 
 import (
 	"context"
+	"unicode/utf8"
 )
 
 // redisBackedAC implements the operations interface directly, so AhoCorasick
@@ -18,6 +19,9 @@ func (ac *redisBackedAC) add(ctx context.Context, keyword string) (int, error) {
 	keyword = normalizeKeyword(keyword, ac.caseSensitive)
 	if keyword == "" {
 		return 0, nil
+	}
+	if !utf8.ValidString(keyword) {
+		return 0, ErrInvalidKeyword
 	}
 
 	added, err := retryOnConflict(ctx, func() (int, error) { return ac.tryAdd(ctx, keyword) })
@@ -52,6 +56,9 @@ func (ac *redisBackedAC) remove(ctx context.Context, keyword string) (int, error
 	keyword = normalizeKeyword(keyword, ac.caseSensitive)
 	if keyword == "" {
 		return 0, nil
+	}
+	if !utf8.ValidString(keyword) {
+		return 0, ErrInvalidKeyword
 	}
 
 	removed, err := retryOnConflict(ctx, func() (int, error) { return ac.tryRemove(ctx, keyword) })

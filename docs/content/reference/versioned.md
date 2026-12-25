@@ -231,6 +231,12 @@ unretained manifests in batches of at most 64, and collects abandoned preparatio
 Receipts are never deleted, and there is no automatic collector; large retention sets are
 enumerated in memory.
 
+Plan memory for the 24-hour retention if you write often. Each write stores a new manifest
+of its whole shard, whatever the size of the change. With 20,000 keywords, changing one
+word stored 677 KB with one shard and 47 KB with 16 shards. One such write per minute keeps
+about 0.95 GB with one shard. Combine writes with `AddMany` or `Replace`, or use more
+shards.
+
 For sharded layouts, references include each retained global generation's shard
 manifests and their storage coordinates, including snapshots from earlier layouts.
 Cleanup also discovers abandoned target namespaces from failed migrations. Global

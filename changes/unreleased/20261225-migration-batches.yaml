@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`MigrateV1ToV2` reads V1 data in batches, so large collections no longer outlast its five-minute lock on slow connections.'
+time: 2026-12-25T14:06:00+09:00
+custom:
+  Issue: "298"

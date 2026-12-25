@@ -14,6 +14,9 @@ func newTestV2Ops(t *testing.T, mr *miniredis.Miniredis) *v2Operations {
 
 	client := newTestRedisClient(mr.Addr())
 	store := newRedisStorage(client)
+	if err := initV2Trie(context.Background(), client, "test"); err != nil {
+		t.Fatal(err)
+	}
 
 	return &v2Operations{
 		storage: store,

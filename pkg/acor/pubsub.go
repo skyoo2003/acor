@@ -3,6 +3,7 @@
 package acor
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
@@ -12,7 +13,7 @@ const (
 	invalidatePayloadSplitMax = 2
 )
 
-func (ac *AhoCorasick) startCacheListener(pollInterval time.Duration) error {
+func (ac *AhoCorasick) startCacheListener(ctx context.Context, pollInterval time.Duration) error {
 	ac.stopCh = make(chan struct{})
 
 	// Bind the cache once per message: RollbackToV1 clears ac.cache, so re-reading
@@ -21,7 +22,7 @@ func (ac *AhoCorasick) startCacheListener(pollInterval time.Duration) error {
 	// Bound alongside cache for the same reason: the callback runs on its own
 	// goroutine, so it reads neither field live.
 	stats := ac.stats
-	pubsub, err := subscribeInvalidations(ac.ctx, ac.storage, ac.name, ac.stopCh, func(payload string) {
+	pubsub, err := subscribeInvalidations(ctx, ac.ctx, ac.storage, ac.name, ac.stopCh, func(payload string) {
 		if cache == nil {
 			return
 		}

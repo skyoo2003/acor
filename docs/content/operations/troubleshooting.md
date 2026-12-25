@@ -12,6 +12,8 @@ weight: 3
 | `ErrRedisConflictingTopology` | More than one topology configured at once | Use exactly one of `Addr`, `Addrs` (+`MasterName` for Sentinel), or `RingAddrs` — see [Redis topologies](../../getting-started/quick-start/#redis-topologies) |
 | `ErrRedisClusterDB` | Non-zero `DB` together with `Addrs` | Cluster has no database selection; drop `DB`, or use `Addr` for a single standalone server |
 | `ErrEmptyKeyword` | Empty string passed to `Add` | Trim and reject before calling |
+| `ErrInvalidKeyword` | Keyword with invalid UTF-8 on a `CaseSensitive` collection | Convert the text to UTF-8 before calling |
+| `ErrCollectionMissing` | The V2 keys are gone from Redis: evicted, expired, or deleted | Restore the data, or call `Flush` to start empty. See [eviction](../deployment/#do-not-let-redis-evict-a-dictionary) |
 | `ErrInvalidChunkSize` | Non-positive `ParallelOptions.ChunkSize` | `ChunkSize` is required and must be > 0 |
 | `ErrRedisAlreadyClosed` | Operation on a closed instance | `defer ac.Close()` once, at the owning function's exit |
 | `ErrV1ReadOnly` | `Add`/`Remove` on a V1 collection | Migrate: `acor -name mycollection migrate` |
