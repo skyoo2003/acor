@@ -1,5 +1,0 @@
-kind: Added
-body: 'ACOR can now connect to a Redis that requires TLS or a named ACL user, through `AhoCorasickArgs.TLSConfig` and `Username`, on every topology and in V3.'
-time: 2026-12-25T13:00:00+09:00
-custom:
-  Issue: "301"

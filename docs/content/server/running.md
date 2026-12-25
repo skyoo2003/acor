@@ -13,7 +13,7 @@ is that `main`, in full, for each protocol.
 
 ```sh
 go get github.com/skyoo2003/acor/server
-go get github.com/skyoo2003/acor/pkg/acor@v1.9.0
+go get github.com/skyoo2003/acor/pkg/acor@v1.10.0
 ```
 
 `acor/server` resolves to a pseudo-version from `main`. It requires core

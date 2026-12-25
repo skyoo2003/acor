@@ -1,6 +1,22 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v1.10.0](https://github.com/skyoo2003/acor/releases/tag/v1.10.0) - 2026-12-26
+
+### Added
+
+* ACOR can now connect to a Redis that requires TLS or a named ACL user, through `AhoCorasickArgs.TLSConfig` and `Username`, on every topology and in V3. ([#301](https://github.com/skyoo2003/acor/issues/301))
+* The CLI has `-tls` and `-username`, and reads the password from `ACOR_PASSWORD` when `-password` is absent. ([#301](https://github.com/skyoo2003/acor/issues/301))
+
+### Removed
+
+* The server metrics `acor_redis_operations_total`, `acor_redis_operation_duration_seconds`, `acor_keywords_total` and `acor_trie_nodes_total` are gone, with their `metrics.Registry` fields, because nothing ever recorded them. Alert on `acor_http_requests_total` and `acor_http_request_duration_seconds` instead. ([#300](https://github.com/skyoo2003/acor/issues/300))
+
+### Fixed
+
+* Writes to a Redis Cluster resume about 10 seconds after a master dies instead of up to 60, because ACOR no longer inherits the longer cluster reload interval that go-redis introduced in v9.22.0. ([#300](https://github.com/skyoo2003/acor/issues/300))
+* The `server` module now requires core v1.9.0; a consumer that did not pin the core received v1.7.0, without the later data-loss fixes. ([#300](https://github.com/skyoo2003/acor/issues/300))
+
 ## [v1.9.0](https://github.com/skyoo2003/acor/releases/tag/v1.9.0) - 2026-12-25
 
 ### Added
