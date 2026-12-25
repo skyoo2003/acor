@@ -40,6 +40,7 @@ var imports = map[string]string{
 	"os":        "os",
 	"strings":   "strings",
 	"time":      "time",
+	"tls":       "crypto/tls",
 	"log":       "log",
 	"errors":    "errors",
 	"sync":      "sync",

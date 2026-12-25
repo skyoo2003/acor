@@ -218,6 +218,31 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseArgsSecureConnection(t *testing.T) {
+	t.Setenv(passwordEnv, "from-env")
+	parsed, _, _, err := parseArgs([]string{"-username", "acor", "-tls", "info"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Username != "acor" || parsed.Password != "from-env" || parsed.TLSConfig == nil {
+		t.Fatalf("username %q, password %q, TLS %v", parsed.Username, parsed.Password, parsed.TLSConfig)
+	}
+
+	parsed, _, _, err = parseArgs([]string{"-password", "from-flag", "info"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Password != "from-flag" || parsed.TLSConfig != nil {
+		t.Fatalf("password %q, TLS %v", parsed.Password, parsed.TLSConfig)
+	}
+
+	var help bytes.Buffer
+	writeUsage(&help)
+	if strings.Contains(help.String(), "from-env") {
+		t.Fatal("the help text prints the password")
+	}
+}
+
 func TestRunForwardsPresetConfiguration(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}

@@ -24,6 +24,50 @@ if err != nil {
 }
 ```
 
+## Connect with TLS and an ACL user
+
+Managed Redis services often accept only TLS, and some require a user name. Both fields
+work on every topology and in `VersionedOptions.Redis`:
+
+<!-- doccheck -->
+```go
+args := &acor.AhoCorasickArgs{
+    Addr:      "cache.example.com:6379",
+    Username:  "acor",
+    Password:  os.Getenv("REDIS_PASSWORD"),
+    TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+    Name:      "production",
+}
+ac, err := acor.Create(args)
+if err != nil {
+    panic(err)
+}
+defer ac.Close()
+```
+
+This config checks the server certificate against the system roots. For a private
+certificate authority, set `RootCAs`. In Sentinel mode TLS also applies to the sentinels,
+but `Username` and `Password` do not.
+
+### Limit what ACOR can access
+
+This ACL is enough for one V2 collection named `mycollection`, with or without a preset,
+and for all V3 dictionaries:
+
+```text
+ACL SETUSER acor on >password resetkeys resetchannels
+  ~{mycollection}:* ~{acor-v3-* &acor:invalidate:mycollection &{acor-v3-*
+  -@all +hello +auth +client +ping +subscribe +unsubscribe +publish +eval +evalsha
+  +get +set +exists +del +incr +pexpire +time +multi +exec
+  +hget +hmget +hgetall +hset +hdel
+  +zadd +zscore +zrem +zcard +zrange +zrangebyscore +zremrangebyscore
+```
+
+Enter it as one line. V3 key names contain a hash of the collection name, so
+`~{acor-v3-*` allows every V3 dictionary. The list was checked on a standalone Redis 8.12.
+V1 migration, `Reshard`, Sentinel, and Cluster may need more commands. `ACL LOG` shows
+what Redis denied.
+
 ## Kubernetes
 
 ```yaml

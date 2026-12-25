@@ -162,6 +162,7 @@ package acor
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -266,8 +267,16 @@ type AhoCorasickArgs struct {
 	// RingAddrs maps shard names to addresses for Ring mode (client-side sharding).
 	// Example: {"shard1": "redis1:6379", "shard2": "redis2:6379"}
 	RingAddrs map[string]string
+	// Username is the Redis ACL user to authenticate as (optional). Left empty with a
+	// Password set, Redis authenticates the "default" user. In sentinel mode it applies
+	// to the master and replicas, not to the sentinels.
+	Username string
 	// Password is the Redis authentication password (optional).
 	Password string
+	// TLSConfig enables TLS on every connection, sentinels included. Nil means
+	// plaintext. An empty config verifies the server against the system roots and the
+	// host name in its address. Do not modify it after Create or OpenVersioned.
+	TLSConfig *tls.Config
 	// DB is the Redis database number to select (default: 0). The valid range is
 	// whatever the server's own databases setting allows — 0-15 on a default
 	// Redis — and is not checked here; an out-of-range number surfaces as a

@@ -27,7 +27,10 @@ weight: 3
 | Message | Check |
 | ------- | ----- |
 | `connection refused` | `redis-cli ping`, the address, the firewall, network reachability |
-| `NOAUTH Authentication required` | Set `Password` |
+| `NOAUTH Authentication required` | Set `Password`, and `Username` if the `default` user is off |
+| `WRONGPASS` | `Username` and `Password`. Without `Username`, Redis checks the `default` user |
+| `EOF` or `connection reset` right after connecting | The port may expect TLS: set `TLSConfig`, or `-tls` on the CLI |
+| `NOPERM` | The ACL user lacks a command, key, or channel: see [the ACL that ACOR needs](../deployment/#limit-what-acor-can-access) |
 | `context deadline exceeded` | Redis load, network latency, and the timeouts below |
 
 Zero values keep the go-redis defaults across every topology. Tune from measurements, not

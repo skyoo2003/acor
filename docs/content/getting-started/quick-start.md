@@ -84,8 +84,8 @@ args = &acor.AhoCorasickArgs{
 }
 ```
 
-`Password`, `DB`, and the timeout and pool fields apply to every topology; `DB` is
-rejected together with `Addrs`. Full field list:
+`Username`, `Password`, `TLSConfig`, `DB`, and the timeout and pool fields apply to every
+topology; `DB` is rejected together with `Addrs`. Full field list:
 [API Reference](../../reference/api/#ahocorasickargs).
 
 ## Next
