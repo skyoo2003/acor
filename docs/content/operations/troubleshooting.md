@@ -28,6 +28,7 @@ weight: 3
 | ------- | ----- |
 | `connection refused` | `redis-cli ping`, the address, the firewall, network reachability |
 | `NOAUTH Authentication required` | Set `Password` |
+| `TRYAGAIN` | The Cluster is [moving the slot](../deployment/#moving-a-cluster-slot-pauses-writes) of the collection; retry when it is done |
 | `context deadline exceeded` | Redis load, network latency, and the timeouts below |
 
 Zero values keep the go-redis defaults across every topology. Tune from measurements, not

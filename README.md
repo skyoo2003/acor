@@ -116,8 +116,9 @@ Existing dictionaries keep their stored layout until an explicit `Reshard` commi
 Sharded storage uses separate Redis hash tags, while each serving replica still holds
 the complete searchable dictionary in RAM. Searches make no Redis calls. Plan for
 the previous engine and replacement shards to coexist during refresh; shard count
-alone does not establish a memory or latency improvement. The sharded release still
-requires controlled scale and live multi-node Cluster qualification.
+alone does not establish a memory or latency improvement. CI reshards a V3
+dictionary and stops one master on a six-node Cluster. The sharded release still requires
+controlled scale qualification.
 
 ## Documentation
 
