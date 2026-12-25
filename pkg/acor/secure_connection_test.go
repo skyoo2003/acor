@@ -13,19 +13,17 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-// secureRedis starts a server that accepts only TLS and only the ACL user "acor".
-// The certificate is the one net/http/httptest carries for 127.0.0.1.
 func secureRedis(t *testing.T) (addr string, client *tls.Config) {
 	t.Helper()
-	web := httptest.NewTLSServer(nil)
-	t.Cleanup(web.Close)
-	mr, err := miniredis.RunTLS(&tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	certSource := httptest.NewTLSServer(nil)
+	t.Cleanup(certSource.Close)
+	mr, err := miniredis.RunTLS(&tls.Config{Certificates: certSource.TLS.Certificates, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(mr.Close)
 	mr.RequireUserAuth("acor", "secret")
-	return mr.Addr(), web.Client().Transport.(*http.Transport).TLSClientConfig
+	return mr.Addr(), certSource.Client().Transport.(*http.Transport).TLSClientConfig
 }
 
 func TestTLSAndUsername(t *testing.T) {

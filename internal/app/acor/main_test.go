@@ -249,22 +249,20 @@ func TestParseArgsSecureConnection(t *testing.T) {
 	}
 }
 
-// -tls must accept a server that the system roots vouch for, not only reject the others.
 func TestRunConnectsWithTLS(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux takes system roots from SSL_CERT_FILE")
 	}
-	// The certificate that net/http/httptest carries for 127.0.0.1.
-	web := httptest.NewTLSServer(nil)
-	defer web.Close()
-	mr, err := miniredis.RunTLS(&tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	certSource := httptest.NewTLSServer(nil)
+	defer certSource.Close()
+	mr, err := miniredis.RunTLS(&tls.Config{Certificates: certSource.TLS.Certificates, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer mr.Close()
 	mr.RequireUserAuth("acor", "secret")
 	roots := filepath.Join(t.TempDir(), "roots.pem")
-	block := &pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw}
+	block := &pem.Block{Type: "CERTIFICATE", Bytes: certSource.Certificate().Raw}
 	if err = os.WriteFile(roots, pem.EncodeToMemory(block), 0o600); err != nil {
 		t.Fatal(err)
 	}
