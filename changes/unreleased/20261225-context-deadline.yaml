@@ -1,5 +1,0 @@
-kind: Fixed
-body: 'A context deadline now interrupts a call that waits for a Redis reply, and `Create` no longer hangs when a subscription is never confirmed.'
-time: 2026-12-25T14:02:00+09:00
-custom:
-  Issue: "298"

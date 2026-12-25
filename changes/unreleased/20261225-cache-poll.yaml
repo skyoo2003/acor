@@ -1,5 +1,0 @@
-kind: Added
-body: '`InvalidationPollInterval` now also works with `EnableCache`, where it was ignored before.'
-time: 2026-12-25T12:04:00+09:00
-custom:
-  Issue: "296"

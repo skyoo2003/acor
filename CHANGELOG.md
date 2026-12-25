@@ -1,6 +1,37 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [v1.9.0](https://github.com/skyoo2003/acor/releases/tag/v1.9.0) - 2026-12-25
+
+### Added
+
+* `InvalidationPollInterval` now also works with `EnableCache`, where it was ignored before. ([#296](https://github.com/skyoo2003/acor/issues/296))
+
+### Changed
+
+* Server searches fail with `400` or `InvalidArgument` above 100,000 matches or 16 MiB of matched text, and V3 `scan` lowers larger limits to 100,000; a 256 KiB request could return gigabytes before. ([#297](https://github.com/skyoo2003/acor/issues/297))
+* The legacy server `add` rejects keywords longer than 1,024 bytes, because one 20 KB keyword could occupy a CPU core for minutes. ([#297](https://github.com/skyoo2003/acor/issues/297))
+* V2 reads and writes return the new `ErrCollectionMissing` when the collection has disappeared from Redis, instead of treating it as empty. Call `Flush` to start empty on purpose. ([#298](https://github.com/skyoo2003/acor/issues/298))
+* `CaseSensitive` V2 collections reject keywords that are not valid UTF-8 with the new `ErrInvalidKeyword`, because Redis stored them as different keywords. ([#298](https://github.com/skyoo2003/acor/issues/298))
+
+### Fixed
+
+* A V2 `Add`, `Remove` or batch whose reply is lost no longer returns `(0, nil)` for a keyword it stored and leaves caches and presets stale; an unknown outcome now makes every instance reload. ([#296](https://github.com/skyoo2003/acor/issues/296))
+* `Create` no longer erases keywords that another process adds while the same new V2 collection is being initialized. ([#296](https://github.com/skyoo2003/acor/issues/296))
+* Instances with `EnableCache` or a `Preset` reload after their Pub/Sub connection drops, instead of serving old keywords until the next write. ([#296](https://github.com/skyoo2003/acor/issues/296))
+* Canceling the context right after a V2 write commits no longer leaves other instances with old keywords. ([#296](https://github.com/skyoo2003/acor/issues/296))
+* A blank keyword sent to a V3 server write returns `400` or `InvalidArgument` instead of an internal error. ([#297](https://github.com/skyoo2003/acor/issues/297))
+* `server.NewHTTPServer` now limits reading a request to 15 seconds, so a slow client cannot hold a connection forever. ([#297](https://github.com/skyoo2003/acor/issues/297))
+* Opening a V3 collection whose metadata key was evicted returns `ErrVersionedCorrupt` instead of replacing the dictionary with an empty one. ([#298](https://github.com/skyoo2003/acor/issues/298))
+* A context deadline now interrupts a call that waits for a Redis reply, and `Create` no longer hangs when a subscription is never confirmed. ([#298](https://github.com/skyoo2003/acor/issues/298))
+* Adding a long keyword to a V2 collection is much faster: one of 10,000 bytes took 10 to 18 seconds and now takes about 0.2 seconds. ([#298](https://github.com/skyoo2003/acor/issues/298))
+* `Preset` searches finish while other processes write constantly, where they could wait forever before. ([#298](https://github.com/skyoo2003/acor/issues/298))
+* `MigrateV1ToV2` reads V1 data in batches, so large collections no longer outlast its five-minute lock on slow connections. ([#298](https://github.com/skyoo2003/acor/issues/298))
+
+### Documentation
+
+* `MigrateV1ToV2` and `RollbackToV1` are documented as unsafe to run while the same instance is in use. ([#298](https://github.com/skyoo2003/acor/issues/298))
+
 ## [v1.8.1](https://github.com/skyoo2003/acor/releases/tag/v1.8.1) - 2026-12-24
 
 ### Changed

@@ -1,5 +1,0 @@
-kind: Fixed
-body: 'A blank keyword sent to a V3 server write returns `400` or `InvalidArgument` instead of an internal error.'
-time: 2026-12-25T13:02:00+09:00
-custom:
-  Issue: "297"
