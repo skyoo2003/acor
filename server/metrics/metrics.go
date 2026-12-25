@@ -17,10 +17,6 @@ import (
 type Registry struct {
 	HTTPRequestsTotal        *prometheus.CounterVec
 	HTTPRequestDuration      *prometheus.HistogramVec
-	RedisOperationsTotal     *prometheus.CounterVec
-	RedisOperationDuration   *prometheus.HistogramVec
-	KeywordsTotal            prometheus.Gauge
-	TrieNodesTotal           prometheus.Gauge
 	VersionedBuilding        *prometheus.GaugeVec
 	VersionedServingReady    *prometheus.GaugeVec
 	VersionedRefreshFailures *prometheus.GaugeVec
@@ -94,37 +90,6 @@ func NewRegistry(registerer prometheus.Registerer) *Registry {
 				Buckets:   prometheus.DefBuckets,
 			},
 			[]string{"method", "path"},
-		),
-		RedisOperationsTotal: factory.NewCounterVec(
-			prometheus.CounterOpts{
-				Namespace: namespace,
-				Name:      "redis_operations_total",
-				Help:      "Total number of Redis operations",
-			},
-			[]string{"operation", "status"},
-		),
-		RedisOperationDuration: factory.NewHistogramVec(
-			prometheus.HistogramOpts{
-				Namespace: namespace,
-				Name:      "redis_operation_duration_seconds",
-				Help:      "Redis operation latency in seconds",
-				Buckets:   prometheus.DefBuckets,
-			},
-			[]string{"operation"},
-		),
-		KeywordsTotal: factory.NewGauge(
-			prometheus.GaugeOpts{
-				Namespace: namespace,
-				Name:      "keywords_total",
-				Help:      "Number of registered keywords",
-			},
-		),
-		TrieNodesTotal: factory.NewGauge(
-			prometheus.GaugeOpts{
-				Namespace: namespace,
-				Name:      "trie_nodes_total",
-				Help:      "Number of trie nodes",
-			},
 		),
 		VersionedBuilding:        versioned.building,
 		VersionedServingReady:    versioned.servingReady,

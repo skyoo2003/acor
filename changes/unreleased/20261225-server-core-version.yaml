@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'The `server` module now requires core v1.9.0; a consumer that did not pin the core received v1.7.0, without the later data-loss fixes.'
+time: 2026-12-25T12:22:00+09:00
+custom:
+  Issue: "300"
