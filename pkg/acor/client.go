@@ -90,7 +90,9 @@ func universalOptions(args *AhoCorasickArgs, addrs []string) *redis.UniversalOpt
 	return &redis.UniversalOptions{
 		Addrs:        addrs,
 		MasterName:   strings.TrimSpace(args.MasterName),
+		Username:     args.Username,
 		Password:     args.Password,
+		TLSConfig:    args.TLSConfig,
 		DB:           args.DB,
 		DialTimeout:  args.DialTimeout,
 		ReadTimeout:  args.ReadTimeout,
@@ -107,7 +109,9 @@ func universalOptions(args *AhoCorasickArgs, addrs []string) *redis.UniversalOpt
 func newRingRedisClient(args *AhoCorasickArgs, ringAddrs map[string]string) redis.UniversalClient {
 	return redis.NewRing(&redis.RingOptions{
 		Addrs:        ringAddrs,
+		Username:     args.Username,
 		Password:     args.Password,
+		TLSConfig:    args.TLSConfig,
 		DB:           args.DB,
 		DialTimeout:  args.DialTimeout,
 		ReadTimeout:  args.ReadTimeout,

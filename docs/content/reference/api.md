@@ -44,7 +44,9 @@ type AhoCorasickArgs struct {
     Addrs                           []string          // Sentinel or Cluster addresses (one entry still means cluster)
     RingAddrs                       map[string]string // Ring shard addresses
     MasterName                      string            // Sentinel master name
+    Username                        string            // Redis ACL user (empty: the "default" user)
     Password                        string            // Redis password
+    TLSConfig                       *tls.Config       // TLS for every connection (nil: plaintext)
     DB                              int               // Redis database number (default: 0; rejected with Addrs)
     DialTimeout                     time.Duration     // Connection timeout (zero: go-redis default)
     ReadTimeout                     time.Duration     // Socket read timeout (zero: go-redis default)

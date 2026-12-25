@@ -8,6 +8,18 @@ weight: 1
 `acor --help` prints every command and flag with its default. This page covers what those
 one-line descriptions cannot carry.
 
+## TLS and credentials
+
+```bash
+export ACOR_PASSWORD=...
+acor -addr redis.example.com:6379 -tls -username acor info
+```
+
+`-tls` verifies the server against the system root certificates. Without `-password`, the
+CLI reads the password from `ACOR_PASSWORD`. Prefer the variable, because other users of
+the machine can read command-line arguments. For a private certificate authority, add its
+certificate to the system roots. On Linux, `SSL_CERT_FILE` can point to it instead.
+
 ## Options come before the command
 
 Batch commands take keywords as arguments, or `-` as the only argument to read one keyword

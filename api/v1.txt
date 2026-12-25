@@ -37,6 +37,8 @@ field AhoCorasickArgs.RingAddrs map[string]string
 field AhoCorasickArgs.RollbackTimeout time.Duration
 field AhoCorasickArgs.SchemaVersion int
 field AhoCorasickArgs.SelfInvalidationCleanupInterval uint64
+field AhoCorasickArgs.TLSConfig *tls.Config
+field AhoCorasickArgs.Username string
 field AhoCorasickArgs.WriteTimeout time.Duration
 field AhoCorasickInfo.Keywords int
 field AhoCorasickInfo.MemoryBytes int64

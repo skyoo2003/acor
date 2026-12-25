@@ -4,7 +4,13 @@ package app
 
 import (
 	"bytes"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -215,6 +221,63 @@ func TestParseArgs(t *testing.T) {
 	}
 	if len(remaining) != 2 || remaining[0] != commandFind || remaining[1] != testKeywordHello {
 		t.Fatalf("unexpected remaining args: %v", remaining)
+	}
+}
+
+func TestParseArgsSecureConnection(t *testing.T) {
+	t.Setenv(passwordEnv, "from-env")
+	parsed, _, _, err := parseArgs([]string{"-username", "acor", "-tls", "info"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Username != "acor" || parsed.Password != "from-env" || parsed.TLSConfig == nil {
+		t.Fatalf("username %q, password %q, TLS %v", parsed.Username, parsed.Password, parsed.TLSConfig)
+	}
+
+	parsed, _, _, err = parseArgs([]string{"-password", "from-flag", "info"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Password != "from-flag" || parsed.TLSConfig != nil {
+		t.Fatalf("password %q, TLS %v", parsed.Password, parsed.TLSConfig)
+	}
+
+	var help bytes.Buffer
+	writeUsage(&help)
+	if strings.Contains(help.String(), "from-env") {
+		t.Fatal("the help text prints the password")
+	}
+}
+
+func TestRunConnectsWithTLS(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux takes system roots from SSL_CERT_FILE")
+	}
+	certSource := httptest.NewTLSServer(nil)
+	defer certSource.Close()
+	mr, err := miniredis.RunTLS(&tls.Config{Certificates: certSource.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Close()
+	mr.RequireUserAuth("acor", "secret")
+	roots := filepath.Join(t.TempDir(), "roots.pem")
+	block := &pem.Block{Type: "CERTIFICATE", Bytes: certSource.Certificate().Raw}
+	if err = os.WriteFile(roots, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", roots)
+	t.Setenv(passwordEnv, "secret")
+
+	for _, command := range [][]string{{"add", testKeywordHE}, {"find", "he is"}} {
+		var stdout, stderr bytes.Buffer
+		args := append([]string{"-addr", mr.Addr(), "-tls", "-username", "acor"}, command...)
+		if code := Run(args, strings.NewReader(""), &stdout, &stderr, "test"); code != 0 {
+			t.Fatalf("%v: exit code %d: %s", command, code, stderr.String())
+		}
+		if command[0] == "find" && !strings.Contains(stdout.String(), `"he"`) {
+			t.Fatalf("find printed %q", stdout.String())
+		}
 	}
 }
 

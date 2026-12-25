@@ -4,11 +4,13 @@
 package app
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 var errInvalidRingAddrs = errors.New("ring-addrs must be comma-separated shard=addr pairs")
 
 const (
+	passwordEnv   = "ACOR_PASSWORD"
 	exitCodeUsage = 2
 	keyValueParts = 2
 	commandsText  = `Usage:
@@ -128,7 +131,9 @@ type commandConfig struct {
 	addrs        string
 	masterName   string
 	ringAddrs    string
+	username     string
 	password     string
+	tls          bool
 	db           int
 	name         string
 	debug        bool
@@ -296,7 +301,10 @@ func newFlagSet() (*flag.FlagSet, *commandConfig) {
 	fs.StringVar(&config.addrs, "addrs", "", "Comma-separated Redis addresses for Sentinel or Cluster mode")
 	fs.StringVar(&config.masterName, "master-name", "", "Redis Sentinel master name")
 	fs.StringVar(&config.ringAddrs, "ring-addrs", "", "Comma-separated shard=addr pairs for Redis Ring mode")
-	fs.StringVar(&config.password, "password", "", "Redis password")
+	fs.StringVar(&config.username, "username", "", "Redis ACL username")
+	fs.StringVar(&config.password, "password", "",
+		"Redis password; other local users can see it, so prefer the "+passwordEnv+" environment variable")
+	fs.BoolVar(&config.tls, "tls", false, "Connect to Redis with TLS, verified against the system root certificates")
 	fs.IntVar(&config.db, "db", 0, "Redis DB number")
 	fs.StringVar(&config.name, "name", defaultCollectionName, "Pattern collection name")
 	fs.BoolVar(&config.debug, "debug", false, "Enable debug logging")
@@ -355,6 +363,14 @@ func parseArgs(args []string) (*acor.AhoCorasickArgs, *commandOptions, []string,
 
 	seen := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	// Not the flag's default, which the help text would print.
+	if !seen["password"] {
+		config.password = os.Getenv(passwordEnv)
+	}
+	var tlsConfig *tls.Config
+	if config.tls {
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
 	commandOpts := &commandOptions{
 		dryRun:      config.dryRun,
 		keepOldKeys: config.keepOldKeys,
@@ -383,7 +399,9 @@ func parseArgs(args []string) (*acor.AhoCorasickArgs, *commandOptions, []string,
 		Addrs:                    addrs,
 		MasterName:               strings.TrimSpace(config.masterName),
 		RingAddrs:                ringAddrs,
+		Username:                 config.username,
 		Password:                 config.password,
+		TLSConfig:                tlsConfig,
 		DB:                       config.db,
 		Name:                     config.name,
 		Debug:                    config.debug,
