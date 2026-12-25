@@ -4,7 +4,13 @@ package app
 
 import (
 	"bytes"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -240,6 +246,40 @@ func TestParseArgsSecureConnection(t *testing.T) {
 	writeUsage(&help)
 	if strings.Contains(help.String(), "from-env") {
 		t.Fatal("the help text prints the password")
+	}
+}
+
+// -tls must accept a server that the system roots vouch for, not only reject the others.
+func TestRunConnectsWithTLS(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux takes system roots from SSL_CERT_FILE")
+	}
+	// The certificate that net/http/httptest carries for 127.0.0.1.
+	web := httptest.NewTLSServer(nil)
+	defer web.Close()
+	mr, err := miniredis.RunTLS(&tls.Config{Certificates: web.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Close()
+	mr.RequireUserAuth("acor", "secret")
+	roots := filepath.Join(t.TempDir(), "roots.pem")
+	block := &pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw}
+	if err = os.WriteFile(roots, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", roots)
+	t.Setenv(passwordEnv, "secret")
+
+	for _, command := range [][]string{{"add", testKeywordHE}, {"find", "he is"}} {
+		var stdout, stderr bytes.Buffer
+		args := append([]string{"-addr", mr.Addr(), "-tls", "-username", "acor"}, command...)
+		if code := Run(args, strings.NewReader(""), &stdout, &stderr, "test"); code != 0 {
+			t.Fatalf("%v: exit code %d: %s", command, code, stderr.String())
+		}
+		if command[0] == "find" && !strings.Contains(stdout.String(), `"he"`) {
+			t.Fatalf("find printed %q", stdout.String())
+		}
 	}
 }
 
