@@ -1,5 +1,0 @@
-kind: Added
-body: 'The CLI has `-tls` and `-username`, and reads the password from `ACOR_PASSWORD` when `-password` is absent.'
-time: 2026-12-25T13:01:00+09:00
-custom:
-  Issue: "301"
