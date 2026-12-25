@@ -1,5 +1,0 @@
-kind: Changed
-body: 'Server searches fail with `400` or `InvalidArgument` above 100,000 matches or 16 MiB of matched text, and V3 `scan` lowers larger limits to 100,000; a 256 KiB request could return gigabytes before.'
-time: 2026-12-25T13:00:00+09:00
-custom:
-  Issue: "297"

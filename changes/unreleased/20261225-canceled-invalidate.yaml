@@ -1,5 +1,0 @@
-kind: Fixed
-body: 'Canceling the context right after a V2 write commits no longer leaves other instances with old keywords.'
-time: 2026-12-25T12:03:00+09:00
-custom:
-  Issue: "296"

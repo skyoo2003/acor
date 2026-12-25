@@ -1,5 +1,0 @@
-kind: Changed
-body: 'V2 reads and writes return the new `ErrCollectionMissing` when the collection has disappeared from Redis, instead of treating it as empty. Call `Flush` to start empty on purpose.'
-time: 2026-12-25T14:00:00+09:00
-custom:
-  Issue: "298"
