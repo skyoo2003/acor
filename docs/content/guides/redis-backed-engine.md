@@ -39,8 +39,9 @@ Instance A ──Find()──▶ local engine (0 RTT)
 
 ## Invalidation safety
 
-Pub/Sub is best effort — a disconnected subscriber misses invalidations. In multi-instance
-deployments set `InvalidationPollInterval`:
+Pub/Sub is best effort. An instance whose subscription drops reloads once it is
+subscribed again, because it cannot know what it missed. A message lost on a live
+connection goes unnoticed, so in multi-instance deployments set `InvalidationPollInterval`:
 
 <!-- doccheck -->
 ```go
@@ -53,7 +54,7 @@ args := &acor.AhoCorasickArgs{
 _ = args
 ```
 
-Zero disables polling, and polling applies to Preset mode only. Each poll reads just the
+Zero disables polling. `EnableCache` honors the same field. Each poll reads just the
 `version` hash field; a change marks the engine stale and the next search loads the full
 snapshot.
 
@@ -67,7 +68,7 @@ and a generation check rejects snapshots overtaken by local writes.
 
 Watch `CacheStats().PresetReloadFailures` (once per failed shared job) and
 `PresetPollFailures` (per failed version poll) alongside your search errors. Cancellation
-is excluded from both; both stay zero outside Preset mode. A retained previous engine does
+is excluded from both. `EnableCache` counts poll failures but no reload failures. A retained previous engine does
 not turn a failed reload into a successful response. See
 [Monitoring](../../operations/monitoring/).
 

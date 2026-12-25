@@ -150,12 +150,26 @@ func commitV2Write(ctx context.Context, client redis.UniversalClient, name strin
 
 	result, err := runV2Script(ctx, client, args)
 	if err != nil {
-		return 0, newRedisError("EVAL", trieKey(name), err)
+		return 0, newRedisError(opCommit, trieKey(name), err)
 	}
 	if result == 0 {
 		return 0, ErrConcurrencyConflict
 	}
 	return newVersion, nil
+}
+
+// The RedisError.Op values of the two calls that change a V2 collection.
+const (
+	opCommit = "EVAL"
+	opFlush  = "TXPIPELINED"
+)
+
+// commitUnknown reports whether err leaves open if the write took effect: the call
+// failed, but Redis may have run it before the reply was lost. Local state must then
+// be treated as stale and peers told, since a needless invalidation costs one reload.
+func commitUnknown(err error) bool {
+	var redisErr *RedisError
+	return errors.As(err, &redisErr) && (redisErr.Op == opCommit || redisErr.Op == opFlush)
 }
 
 // flushV2Keys resets a collection's V2 keys to empty: the outputs and nodes
@@ -178,7 +192,7 @@ func flushV2Keys(ctx context.Context, storage kvStorage, name string) error {
 		return pipe.HSet(ctx, tKey, emptyTrieFields())
 	})
 	if err != nil {
-		return newRedisError("TXPIPELINED", tKey, err)
+		return newRedisError(opFlush, tKey, err)
 	}
 	return nil
 }
@@ -234,8 +248,6 @@ func (o *v2Operations) tryAddV2(ctx context.Context, keyword string) (int, error
 	if _, err := commitV2Write(ctx, o.client, o.name, snap, outputs, false); err != nil {
 		return 0, err
 	}
-
-	o.publishInvalidate(ctx)
 	return 1, nil
 }
 
@@ -253,8 +265,6 @@ func (o *v2Operations) tryRemoveV2(ctx context.Context, keyword string) (int, er
 	if _, err := commitV2Write(ctx, o.client, o.name, snap, outputs, true); err != nil {
 		return 0, err
 	}
-
-	o.publishInvalidate(ctx)
 	return 1, nil
 }
 

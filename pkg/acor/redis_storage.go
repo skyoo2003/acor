@@ -119,19 +119,26 @@ const pubsubChannelSize = 100
 func (s *redisSubscription) Channel() <-chan pubSubMessage {
 	s.once.Do(func() {
 		ch := make(chan pubSubMessage, pubsubChannelSize)
-		src := s.pubsub.Channel()
+		src := s.pubsub.ChannelWithSubscriptions()
 		go func() {
 			defer close(ch)
 			for {
 				select {
 				case <-s.done:
 					return
-				case msg, ok := <-src:
+				case event, ok := <-src:
 					if !ok {
 						return
 					}
+					// Receive consumed the first confirmation, so another one means the
+					// connection was replaced and messages may be missing. The empty
+					// message it becomes counts as a peer's invalidation.
+					var out pubSubMessage
+					if msg, isMessage := event.(*redis.Message); isMessage {
+						out = pubSubMessage{Channel: msg.Channel, Payload: msg.Payload}
+					}
 					select {
-					case ch <- pubSubMessage{Channel: msg.Channel, Payload: msg.Payload}:
+					case ch <- out:
 					case <-s.done:
 						return
 					}

@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'A V2 `Add`, `Remove` or batch whose reply is lost no longer returns `(0, nil)` for a keyword it stored and leaves caches and presets stale; an unknown outcome now makes every instance reload.'
+time: 2026-12-25T12:00:00+09:00
+custom:
+  Issue: "296"

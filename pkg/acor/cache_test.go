@@ -22,7 +22,7 @@ func TestTrieCache_Invalidate(t *testing.T) {
 func TestTrieCache_SetBuildsEngine(t *testing.T) {
 	cache := &trieCache{}
 
-	cache.set(buildKeywordEngine([]string{"ab", "abc"}), 0)
+	cache.set(buildKeywordEngine([]string{"ab", "abc"}), 0, 0)
 
 	engine, valid := cache.getEngine()
 	if !valid {
@@ -36,7 +36,7 @@ func TestTrieCache_SetBuildsEngine(t *testing.T) {
 func TestTrieCache_SetOverwritesPrevious(t *testing.T) {
 	cache := &trieCache{}
 
-	cache.set(buildKeywordEngine([]string{"old"}), 0)
+	cache.set(buildKeywordEngine([]string{"old"}), 0, 0)
 	engine, valid := cache.getEngine()
 	if !valid {
 		t.Fatal("expected cache to be valid after first set()")
@@ -46,7 +46,7 @@ func TestTrieCache_SetOverwritesPrevious(t *testing.T) {
 	}
 
 	// Set "new" data — should overwrite the previous engine.
-	cache.set(buildKeywordEngine([]string{"new"}), 0)
+	cache.set(buildKeywordEngine([]string{"new"}), 0, 0)
 	engine, _ = cache.getEngine()
 	if got := engine.Find("new"); len(got) != 1 || got[0] != "new" {
 		t.Errorf("expected engine to match [new], got %v", got)
@@ -76,7 +76,7 @@ func TestTrieCache_ConcurrentAccess(t *testing.T) {
 
 		go func() {
 			defer wg.Done()
-			cache.set(buildKeywordEngine([]string{"a"}), 0)
+			cache.set(buildKeywordEngine([]string{"a"}), 0, 0)
 		}()
 
 		go func() {

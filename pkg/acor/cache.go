@@ -13,6 +13,8 @@ type trieCache struct {
 	loadMu sync.Mutex
 	engine *matchengine.Engine
 	valid  bool
+	// version is the stored version engine was built from. See invalidateUnless.
+	version int64
 	// generation counts invalidations, so a load can tell whether one arrived
 	// after it read Redis. See set.
 	generation uint64
@@ -38,6 +40,17 @@ func (c *trieCache) invalidate() {
 	c.generation++
 }
 
+// invalidateUnless is invalidate for a poll that found version stored. It leaves an
+// already invalid cache alone, so polls cannot keep outrunning a slow load.
+func (c *trieCache) invalidateUnless(version int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.valid && c.version != version {
+		c.valid = false
+		c.generation++
+	}
+}
+
 // beginLoad returns the generation to pass to set. Call it before reading Redis.
 func (c *trieCache) beginLoad() uint64 {
 	c.mu.RLock()
@@ -48,10 +61,11 @@ func (c *trieCache) beginLoad() uint64 {
 // set installs an engine built from data read after beginLoad returned generation.
 // An invalidation since then means the data may already be stale, and no later
 // message would say so, so the cache stays invalid and the next read loads again.
-func (c *trieCache) set(engine *matchengine.Engine, generation uint64) {
+func (c *trieCache) set(engine *matchengine.Engine, version int64, generation uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.engine = engine
+	c.version = version
 	c.valid = c.generation == generation
 }
 

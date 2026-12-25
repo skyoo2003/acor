@@ -21,9 +21,7 @@ func (ac *redisBackedAC) add(ctx context.Context, keyword string) (int, error) {
 	}
 
 	added, err := retryOnConflict(ctx, func() (int, error) { return ac.tryAdd(ctx, keyword) })
-	if err == nil && added == 1 {
-		ac.publishInvalidate(ctx)
-	}
+	ac.afterWrite(ctx, added, err)
 	return added, err
 }
 
@@ -57,9 +55,7 @@ func (ac *redisBackedAC) remove(ctx context.Context, keyword string) (int, error
 	}
 
 	removed, err := retryOnConflict(ctx, func() (int, error) { return ac.tryRemove(ctx, keyword) })
-	if err == nil && removed == 1 {
-		ac.publishInvalidate(ctx)
-	}
+	ac.afterWrite(ctx, removed, err)
 	return removed, err
 }
 
@@ -127,6 +123,7 @@ func (ac *redisBackedAC) findIndex(ctx context.Context, text string) (map[string
 // flush removes all keywords from the automaton.
 func (ac *redisBackedAC) flush(ctx context.Context) error {
 	if err := flushV2Keys(ctx, ac.storage, ac.name); err != nil {
+		ac.afterWrite(ctx, 0, err)
 		return err
 	}
 

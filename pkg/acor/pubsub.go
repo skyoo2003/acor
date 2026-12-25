@@ -2,14 +2,17 @@
 
 package acor
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 const (
 	invalidateChannelPrefix   = "acor:invalidate:"
 	invalidatePayloadSplitMax = 2
 )
 
-func (ac *AhoCorasick) startCacheListener() error {
+func (ac *AhoCorasick) startCacheListener(pollInterval time.Duration) error {
 	ac.stopCh = make(chan struct{})
 
 	// Bind the cache once per message: RollbackToV1 clears ac.cache, so re-reading
@@ -32,6 +35,18 @@ func (ac *AhoCorasick) startCacheListener() error {
 	}
 
 	ac.pubsub = pubsub
+	if pollInterval > 0 {
+		go pollEvery(ac.ctx, ac.stopCh, pollInterval, func() {
+			version, err := readTrieVersion(ac.ctx, ac.storage, ac.name)
+			if err != nil {
+				if ac.ctx.Err() == nil {
+					stats.pollFailure()
+				}
+				return
+			}
+			cache.invalidateUnless(version)
+		})
+	}
 	return nil
 }
 

@@ -22,7 +22,7 @@ type CacheStats struct {
 	// Request cancellation is excluded. Zero outside Preset mode.
 	PresetReloadFailures uint64
 	// PresetPollFailures counts failed version polls, excluding cancellation.
-	// Zero outside Preset mode or when polling is disabled.
+	// Despite the name it covers EnableCache too. Zero when polling is disabled.
 	PresetPollFailures uint64
 	// Hits is the number of reads served from the local automaton without rebuilding
 	// it.
