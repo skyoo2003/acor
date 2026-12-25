@@ -14,15 +14,20 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-// clusterAddrs gates the tests that need a disposable multi-node cluster. Start one
-// with scripts/start-cluster.sh, and a fresh one per run: a test stops a master.
-func clusterAddrs(t *testing.T) []string {
+// integrationAddrs gates the tests that need several disposable nodes. Start them with
+// scripts/start-cluster.sh, and again for every run: the tests stop masters.
+func integrationAddrs(t *testing.T, env string) []string {
 	t.Helper()
-	addrs := os.Getenv("ACOR_INTEGRATION_CLUSTER_ADDRS")
+	addrs := os.Getenv(env)
 	if addrs == "" {
-		t.Skip("ACOR_INTEGRATION_CLUSTER_ADDRS not set; skipping multi-node cluster test")
+		t.Skip(env + " not set; skipping multi-node test")
 	}
 	return strings.Split(addrs, ",")
+}
+
+func clusterAddrs(t *testing.T) []string {
+	t.Helper()
+	return integrationAddrs(t, "ACOR_INTEGRATION_CLUSTER_ADDRS")
 }
 
 func TestClusterV2Modes(t *testing.T) {
@@ -92,18 +97,41 @@ func TestClusterV3Reshard(t *testing.T) {
 	v3IntegrationFind(t, ctx, reader, "he 한국어", []string{"he", "한국어"})
 }
 
-// A write must resume soon after a master dies, and none that succeeded may be lost.
-// go-redis refreshes its view of the cluster on a timer, so the client setting decides
-// how long the outage lasts, not the promotion of the replica.
+func TestClusterFailover(t *testing.T) {
+	testFailover(t, &AhoCorasickArgs{Addrs: clusterAddrs(t)})
+}
+
+func TestSentinelFailover(t *testing.T) {
+	testFailover(t, &AhoCorasickArgs{
+		Addrs: integrationAddrs(t, "ACOR_INTEGRATION_SENTINEL_ADDRS"), MasterName: "mymaster",
+	})
+}
+
+// A write must resume soon after a master is lost, and none that succeeded may be gone.
+// A stopped master refuses connections. An unresponsive one looks like a node behind a
+// network partition: it answers nobody, then comes back believing it is still the master.
+func testFailover(t *testing.T, args *AhoCorasickArgs) {
+	const silence = 15 * time.Second
+	t.Run("unresponsive", func(t *testing.T) {
+		args.Name = "failover-unresponsive"
+		followOutage(t, args, silence+5*time.Second, "debug", "sleep", silence.Seconds())
+	})
+	t.Run("stopped", func(t *testing.T) {
+		args.Name = "failover-stopped"
+		followOutage(t, args, 0, "shutdown", "nosave")
+	})
+}
+
+// followOutage sends the command that takes the master away, and keeps writing until
+// writes work again and the given time has passed.
 //
 //nolint:gocyclo // One outage is followed from the seed writes to the final word list.
-func TestClusterFailover(t *testing.T) {
-	addrs := clusterAddrs(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+func followOutage(t *testing.T, args *AhoCorasickArgs, atLeast time.Duration, outage ...any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Second)
 	defer cancel()
-	v := openV3Integration(t, ctx, &VersionedOptions{
-		Redis: AhoCorasickArgs{Addrs: addrs, Name: "cluster-failover"}, ShardCount: 16,
-	})
+	opts := &VersionedOptions{Redis: *args, ShardCount: 16}
+	v, reader := openV3Integration(t, ctx, opts), openV3Integration(t, ctx, opts)
 	var stored []string
 	write := func() error {
 		attempt, done := context.WithTimeout(ctx, 5*time.Second)
@@ -124,26 +152,35 @@ func TestClusterFailover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The replica may be the master that an earlier outage took away.
+	if !eventually(t, 30*time.Second, func() bool {
+		return strings.Contains(masterInfo(t, ctx, v, "slave0"), "state=online")
+	}) {
+		t.Fatal("the master has no replica to promote")
+	}
 
-	master, err := v.client.(*redis.ClusterClient).MasterForKey(ctx, v.key("active"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = master.ShutdownNoSave(ctx).Err(); err != nil {
-		t.Fatal(err)
-	}
-	start, failures := time.Now(), 0
-	for err = write(); err != nil && time.Since(start) < 90*time.Second; err = write() {
-		failures++
+	before, start := masterInfo(t, ctx, v, "tcp_port"), time.Now()
+	// The error is ignored, because a master that goes away does not reply. The deadline
+	// keeps go-redis from repeating the command on the next master.
+	command, done := context.WithTimeout(ctx, time.Second)
+	defer done()
+	_ = dictionaryMaster(t, ctx, v).Do(command, outage...).Err()
+	err := write()
+	for ; err != nil && time.Since(start) < 90*time.Second; err = write() {
 		time.Sleep(100 * time.Millisecond)
 	}
 	recovery := time.Since(start)
-	t.Logf("writes resumed after %v and %d failures", recovery.Round(100*time.Millisecond), failures)
+	t.Logf("writes resumed after %v", recovery.Round(100*time.Millisecond))
 	if err != nil || recovery > 30*time.Second {
 		t.Fatalf("writes took %v to resume: %v", recovery, err)
 	}
-	if failures == 0 {
-		t.Fatal("no write failed, so the stopped node did not hold the dictionary")
+	if masterInfo(t, ctx, v, "tcp_port") == before {
+		t.Fatalf("the node on port %s is still the master, so nothing was tested", before)
+	}
+	// A write may fail while the old master comes back, but not be lost.
+	for time.Since(start) < atLeast {
+		_ = write()
+		time.Sleep(100 * time.Millisecond)
 	}
 	for range 5 {
 		if err = write(); err != nil {
@@ -157,4 +194,32 @@ func TestClusterFailover(t *testing.T) {
 			t.Errorf("%q was reported as stored and is gone", word)
 		}
 	}
+	v3IntegrationWait(t, ctx, reader, s.Version())
+}
+
+func dictionaryMaster(t *testing.T, ctx context.Context, v *VersionedCollection) *redis.Client {
+	t.Helper()
+	c, ok := v.client.(*redis.ClusterClient)
+	if !ok {
+		return v.client.(*redis.Client)
+	}
+	node, err := c.MasterForKey(ctx, v.key("active"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return node
+}
+
+func masterInfo(t *testing.T, ctx context.Context, v *VersionedCollection, field string) string {
+	t.Helper()
+	info, err := dictionaryMaster(t, ctx, v).InfoMap(ctx).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range info {
+		if value, ok := section[field]; ok {
+			return value
+		}
+	}
+	return ""
 }
