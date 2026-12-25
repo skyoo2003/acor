@@ -1,0 +1,5 @@
+kind: Removed
+body: 'The server metrics `acor_redis_operations_total`, `acor_redis_operation_duration_seconds`, `acor_keywords_total` and `acor_trie_nodes_total` are gone because nothing ever recorded them. Alert on `acor_http_requests_total` and `acor_http_request_duration_seconds` instead.'
+time: 2026-12-25T12:21:00+09:00
+custom:
+  Issue: "300"

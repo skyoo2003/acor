@@ -141,10 +141,6 @@ import "github.com/skyoo2003/acor/server/metrics"
 | ------ | ---- | ----------- |
 | `acor_http_requests_total` | Counter | HTTP requests by method, path, status |
 | `acor_http_request_duration_seconds` | Histogram | HTTP request latency |
-| `acor_redis_operations_total` | Counter | Redis operations by type, status |
-| `acor_redis_operation_duration_seconds` | Histogram | Redis operation latency |
-| `acor_keywords_total` | Gauge | Registered keywords |
-| `acor_trie_nodes_total` | Gauge | Trie nodes |
 | `acor_versioned_building{collection}` | Gauge | Whether a V3 engine refresh is building |
 | `acor_versioned_serving_ready{collection}` | Gauge | Whether a V3 engine is serving without a refresh error |
 | `acor_versioned_refresh_failures{collection}` | Gauge | Cumulative V3 refresh failures observed by this instance |
@@ -253,22 +249,25 @@ wrap them in your own spans.
 
 ### Alerting
 
-Latency percentiles, error rate, keyword count, and pool utilization are the four worth a
-dashboard panel. As rules:
+The server records no Redis metrics. A Redis outage shows up as failed requests, so alert
+on those:
 
 ```yaml
 groups:
   - name: acor
     rules:
       - alert: HighLatency
-        expr: histogram_quantile(0.95, rate(acor_redis_operation_duration_seconds_bucket[5m])) > 0.1
+        expr: histogram_quantile(0.95, sum by (le) (rate(acor_http_request_duration_seconds_bucket[5m]))) > 0.1
         for: 5m
         annotations:
-          summary: "ACOR operations are slow"
+          summary: "ACOR requests are slow"
 
-      - alert: HighRedisErrorRate
-        expr: rate(acor_redis_operations_total{status="error"}[5m]) > 0.1
+      - alert: HighErrorRate
+        expr: sum(rate(acor_http_requests_total{status=~"5.."}[5m])) / sum(rate(acor_http_requests_total[5m])) > 0.05
         for: 5m
         annotations:
-          summary: "High Redis error rate"
+          summary: "ACOR requests are failing"
 ```
+
+These series cover the HTTP handlers wrapped in `metrics.HTTPMiddleware`. For gRPC, use
+`grpc_server_handling_seconds` and `grpc_server_handled_total` in the same way.
