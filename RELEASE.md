@@ -122,6 +122,14 @@ request. `.changie.yaml` enforces the shape with `block: false` and
 
    The tag push triggers `.github/workflows/release.yaml`.
 
+7. **Raise the core version in `server/go.mod`** to the new tag, in a follow-up PR
+   once the tag is on the module proxy. External consumers of `acor/server` get the
+   version named there, and the local `replace` hides a stale one from every build:
+
+   ```sh
+   cd server && go mod edit -require=github.com/skyoo2003/acor@vX.Y.Z && go mod tidy
+   ```
+
 ## What the tag build does
 
 `release.yaml` runs on any `v*` tag and:
