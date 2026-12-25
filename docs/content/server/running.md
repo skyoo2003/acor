@@ -44,6 +44,9 @@ if err != nil { log.Fatal(err) }
 mux.Handle("/v3/", http.StripPrefix("/v3", v3Handler))
 ```
 
+Do not point a liveness probe at `/v3/healthz`. It reports the last refresh from Redis, so
+an outage would restart every replica although searches still work.
+
 This exposes `/v3/healthz`, `/v3/v1/status`, and V3-only routes under
 `/v3/v1/versioned/`; it does not add unversioned legacy writes or searches.
 

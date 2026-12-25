@@ -55,7 +55,8 @@ examples](../http-api/).
 
 ## Errors
 
-Legacy RPC errors remain `codes.Internal`. V3 maps invalid input and limits to
+Legacy RPCs return `InvalidArgument` when a request exceeds a
+[limit](../http-api/#limits), and `Internal` for every other error. V3 maps invalid input and limits to
 `InvalidArgument`, expected-version conflicts to `Aborted`, missing operation receipts to
 `NotFound`, and maintenance or a closed collection to `Unavailable`. An ambiguous V3 commit
 returns a normal `VersionedWriteResponse` with `outcome == "unknown"` and an operation ID;
@@ -66,7 +67,8 @@ recover it with `ResolveOperation` rather than retrying the write.
 **For legacy RPCs, a client deadline or disconnect ends the RPC, not the Redis operation behind it.**
 `Service` declares no context on any method (`server/grpc.go` calls
 `s.service.Add(req.GetKeyword())`), and `(*AhoCorasick).Add` runs against the collection's
-own long-lived context. The request context is accepted by each adapter and discarded.
+own long-lived context. Only `Find` and `FindIndex` use the request context, to stop a scan.
+Every other adapter accepts it and discards it.
 
 So a client that gives up on `Add`, `Remove`, or `Flush` and sees `DeadlineExceeded` has
 **not** prevented the write:

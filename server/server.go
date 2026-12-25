@@ -14,7 +14,12 @@ import (
 	"github.com/skyoo2003/acor/pkg/acor"
 )
 
-const defaultReadHeaderTimeout = 5 * time.Second
+const (
+	defaultReadHeaderTimeout = 5 * time.Second
+	// defaultReadTimeout covers the body too. Without it a client that sends one byte
+	// at a time holds a goroutine forever.
+	defaultReadTimeout = 15 * time.Second
+)
 
 type Service interface {
 	Add(string) (int, error)
@@ -90,6 +95,7 @@ func NewHTTPServer(addr string, service Service) *http.Server {
 		Addr:              addr,
 		Handler:           NewHTTPHandler(service),
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
+		ReadTimeout:       defaultReadTimeout,
 	}
 }
 
@@ -97,7 +103,7 @@ func (api *API) Add(_ context.Context, req *KeywordRequest) (*CountResponse, err
 	if req == nil {
 		req = &KeywordRequest{}
 	}
-	count, err := api.service.Add(req.Keyword)
+	count, err := addService(api.service, req.Keyword)
 	if err != nil {
 		return nil, err
 	}
@@ -115,22 +121,22 @@ func (api *API) Remove(_ context.Context, req *KeywordRequest) (*CountResponse, 
 	return &CountResponse{Count: count}, nil
 }
 
-func (api *API) Find(_ context.Context, req *InputRequest) (*MatchesResponse, error) {
+func (api *API) Find(ctx context.Context, req *InputRequest) (*MatchesResponse, error) {
 	if req == nil {
 		req = &InputRequest{}
 	}
-	matches, err := api.service.Find(req.Input)
+	matches, err := findService(ctx, api.service, req.Input)
 	if err != nil {
 		return nil, err
 	}
 	return &MatchesResponse{Matches: matches}, nil
 }
 
-func (api *API) FindIndex(_ context.Context, req *InputRequest) (*MatchIndexesResponse, error) {
+func (api *API) FindIndex(ctx context.Context, req *InputRequest) (*MatchIndexesResponse, error) {
 	if req == nil {
 		req = &InputRequest{}
 	}
-	matches, err := api.service.FindIndex(req.Input)
+	matches, err := findIndexService(ctx, api.service, req.Input)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +348,11 @@ func writeMethodNotAllowed(w http.ResponseWriter) {
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusInternalServerError, &ErrorResponse{Error: err.Error()})
+	code := http.StatusInternalServerError
+	if invalidRequest(err) {
+		code = http.StatusBadRequest
+	}
+	writeJSON(w, code, &ErrorResponse{Error: err.Error()})
 }
 
 func writeJSON(w http.ResponseWriter, statusCode int, value interface{}) {

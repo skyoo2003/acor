@@ -114,8 +114,8 @@ func NewVersionedAPI(service VersionedService) *VersionedAPI { return &Versioned
 
 func scanOptions(req *VersionedScanRequest) *acor.ScanOptions {
 	return &acor.ScanOptions{
-		MaxInputBytes: req.MaxInputBytes, MaxMatches: req.MaxMatches,
-		MaxCandidates: req.MaxCandidates, Kind: acor.MatchKind(req.Kind), WholeWord: req.WholeWord,
+		MaxInputBytes: req.MaxInputBytes, MaxMatches: min(req.MaxMatches, maxMatches),
+		MaxCandidates: min(req.MaxCandidates, maxMatches), Kind: acor.MatchKind(req.Kind), WholeWord: req.WholeWord,
 	}
 }
 
@@ -145,7 +145,7 @@ func writeResponse(result *acor.WriteResult) *VersionedWriteResponse {
 }
 
 func (api *VersionedAPI) find(ctx context.Context, req *VersionedInputRequest) (*MatchesResponse, error) {
-	matches, err := api.service.Find(ctx, req.Input)
+	matches, err := findKeywords(ctx, api.service, req.Input)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +162,13 @@ func (api *VersionedAPI) scan(ctx context.Context, req *VersionedScanRequest) (*
 	result, err := api.service.Scan(ctx, req.Input, scanOptions(req))
 	if err != nil {
 		return nil, err
+	}
+	size := 0
+	for i := range result.Matches {
+		size += len(result.Matches[i].Keyword) + len(result.Matches[i].Text)
+	}
+	if size > maxMatchBytes {
+		return nil, acor.ErrOutputLimit
 	}
 	return &VersionedScanResponse{Matches: sourceMatches(result.Matches), Truncated: result.Truncated}, nil
 }
@@ -292,10 +299,7 @@ func writeVersionedError(w http.ResponseWriter, err error) {
 		code = 499
 	case errors.Is(err, redis.Nil):
 		code = http.StatusNotFound
-	case errors.Is(err, errInvalidVersionedRequest), errors.Is(err, errInvalidRewriteRequest),
-		errors.Is(err, acor.ErrInvalidVersion), errors.Is(err, acor.ErrInputLimit),
-		errors.Is(err, acor.ErrScanWorkLimit), errors.Is(err, acor.ErrMatchLimit),
-		errors.Is(err, acor.ErrOutputLimit):
+	case invalidRequest(err):
 		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, &ErrorResponse{Error: err.Error()})

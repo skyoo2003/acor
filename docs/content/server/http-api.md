@@ -51,7 +51,10 @@ cap as the legacy handler.
 
 The V3 status handler returns `active_version`, `serving_version`, `building`,
 `refresh_failures`, `active_leases`, and refresh timestamps. `/healthz` returns `503` when
-no engine is serving or the last refresh failed. Error text and Redis key names are not
+no engine is serving or the last refresh failed. **Do not use the V3 `/healthz` as a
+liveness probe.** During a Redis outage it fails on every replica while searches still
+work, and a restarted process cannot open the collection until Redis returns. Use it for
+readiness or alerts. Error text and Redis key names are not
 included in this response.
 
 `count` is how many keywords the operation actually changed, so a second `add` of the same
@@ -94,6 +97,21 @@ units under `.slice()`.
 assigns exactly `[0]` to every suggestion. Read it as "these keywords start with your
 input", not as a position list.
 
+## Limits
+
+| Limit | Value | Applies to |
+| ----- | ----- | ---------- |
+| Request body | 1 MiB | Every `POST` route |
+| Keyword length | 1,024 bytes | `/v1/add`. V2 stores every prefix of a keyword, so a write costs the square of its length |
+| Matches per search | 100,000 | `/v1/find`, `/v1/find-index`, `/v1/versioned/find`. Also the highest `max_matches` and `max_candidates` that `scan` accepts; larger values are lowered to it |
+| Matched text per response | 16 MiB | `/v1/find`, `/v1/versioned/find`, `/v1/versioned/scan` |
+
+A search over a limit fails with `400` instead of returning part of the matches. Split the
+input, or call `scan` with a lower `max_matches` and read `truncated`.
+
+The search limits rely on the collection's `Scan` method. A custom `server.Service` without
+one is called as is, so it has to bound its own results.
+
 ## Errors
 
 Every failure the handler produces is `{"error":"<message>"}` with
@@ -103,11 +121,12 @@ Every failure the handler produces is `{"error":"<message>"}` with
 | ------ | ---- | ---- |
 | `400` | Body is not valid JSON | `{"error":"unexpected EOF"}` — from `encoding/json`, not a stable string |
 | `400` | Body holds more than one JSON value | `{"error":"request body must contain only a single JSON value"}` |
+| `400` | A [limit](#limits) is exceeded, or a V3 request is invalid, a blank keyword included | `{"error":"..."}` |
 | `405` | Wrong method for the path | `{"error":"method not allowed"}` |
 | `413` | Reading the body reaches the 1 MiB cap | `{"error":"request body must not be larger than 1048576 bytes"}` |
 | `409` | V3 expected-version conflict | `{"error":"..."}` |
 | `503` | V3 maintenance or closed collection | `{"error":"..."}` |
-| `500` | Any error from the underlying collection | `{"error":"<the error's own text>"}` |
+| `500` | Any other error from the underlying collection | `{"error":"<the error's own text>"}` |
 | `404` | No such path | **`text/plain`**, `404 page not found` |
 | `301` | Path needs canonicalizing (`/v1//info`) | **`text/html`**, Go's `Moved Permanently` page |
 
@@ -115,8 +134,8 @@ The body is read as it is decoded, so whichever fault surfaces first is the one 
 oversized body that is *also* malformed comes back as the `400`, because the decoder
 reaches the bad byte before the reader reaches the cap.
 
-**Every collection error is a `500`.** There is no error taxonomy — a client mistake and a
-Redis outage are indistinguishable by status code. Writing to a V1 collection, which the
+**On legacy routes every other collection error is a `500`.** A client mistake that the
+collection rejects and a Redis outage are indistinguishable by status code. Writing to a V1 collection, which the
 core rejects with `ErrV1ReadOnly`, arrives as
 `500 {"error":"V1 collections are read-only; migrate with MigrateV1ToV2"}`, not a `4xx`.
 Telling "retry this" from "fix your request" means matching on message text, and message
@@ -135,8 +154,8 @@ doubled slash into a confusing method error. Normalize paths before sending.
 ## Disconnecting does not cancel the work
 
 **For legacy routes, a client timeout or dropped connection ends the request, not the Redis operation behind
-it.** Each legacy handler passes `r.Context()` into its adapter and the adapter discards it
-(`server/server.go:96` and siblings take `_ context.Context`); `Service` declares no
+it.** Each legacy handler passes `r.Context()` into its adapter. Only `Find` and `FindIndex`
+use it, to stop a scan. The others discard it (they take `_ context.Context`); `Service` declares no
 context on any method, and `(*AhoCorasick).Add` runs against the collection's own
 long-lived context.
 

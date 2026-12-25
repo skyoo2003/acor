@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`server.NewHTTPServer` now limits reading a request to 15 seconds, so a slow client cannot hold a connection forever.'
+time: 2026-12-25T13:03:00+09:00
+custom:
+  Issue: "297"

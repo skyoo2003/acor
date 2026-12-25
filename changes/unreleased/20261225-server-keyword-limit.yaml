@@ -1,0 +1,5 @@
+kind: Changed
+body: 'The legacy server `add` rejects keywords longer than 1,024 bytes, because one 20 KB keyword could occupy a CPU core for minutes.'
+time: 2026-12-25T13:01:00+09:00
+custom:
+  Issue: "297"
