@@ -16,8 +16,8 @@ go get github.com/skyoo2003/acor/server
 go get github.com/skyoo2003/acor/pkg/acor@v1.9.0
 ```
 
-`acor/server` resolves to a pseudo-version from `main`. Its V3 surface requires core
-v1.7.0 or later; the dependency's local `replace` directive applies only inside this
+`acor/server` resolves to a pseudo-version from `main`. It requires core
+v1.9.0 or later; the dependency's local `replace` directive applies only inside this
 checkout. The second line makes the supported core version explicit for consumers.
 
 ## HTTP

@@ -11,7 +11,12 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-const defaultRedisClusterPingTimeout = 5 * time.Second
+const (
+	defaultRedisClusterPingTimeout = 5 * time.Second
+	// A dead master refuses connections instead of answering MOVED, so only this
+	// reload finds its replacement. The go-redis default of 60s blocks writes that long.
+	redisClusterStateReloadInterval = 10 * time.Second
+)
 
 func newRedisClient(args *AhoCorasickArgs) (redis.UniversalClient, error) {
 	addrs := normalizeAddrs(args.Addr, args.Addrs)
@@ -123,7 +128,9 @@ func newSentinelRedisClient(args *AhoCorasickArgs, addrs []string) redis.Univers
 }
 
 func newClusterRedisClient(args *AhoCorasickArgs, addrs []string) (redis.UniversalClient, error) {
-	client := redis.NewClusterClient(universalOptions(args, addrs).Cluster())
+	opts := universalOptions(args, addrs).Cluster()
+	opts.ClusterStateReloadInterval = redisClusterStateReloadInterval
+	client := redis.NewClusterClient(opts)
 	ctx, cancel := context.WithTimeout(context.Background(), defaultRedisClusterPingTimeout)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {

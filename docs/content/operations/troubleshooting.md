@@ -31,6 +31,7 @@ weight: 3
 | `WRONGPASS` | `Username` and `Password`. Without `Username`, Redis checks the `default` user |
 | `EOF` or `connection reset` right after connecting | The port may expect TLS: set `TLSConfig`, or `-tls` on the CLI |
 | `NOPERM` | The ACL user lacks a command, key, or channel: see [the ACL that ACOR needs](../deployment/#limit-what-acor-can-access) |
+| `TRYAGAIN` | The Cluster is [moving the slot](../deployment/#moving-a-cluster-slot-pauses-writes) of the collection; retry when it is done |
 | `context deadline exceeded` | Redis load, network latency, and the timeouts below |
 
 Zero values keep the go-redis defaults across every topology. Tune from measurements, not

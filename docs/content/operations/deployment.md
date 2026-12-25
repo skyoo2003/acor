@@ -158,6 +158,25 @@ ACOR keys have no expiry, so an `allkeys-*` policy can evict them when memory ru
 - If every key that identifies the collection is gone, the next process to start cannot
   tell the loss from a new collection and creates an empty one.
 
+### Failover can lose the last writes
+
+Redis replicates after it answers. If a master takes writes while it is cut off from its
+replica, and the replica is then promoted, those writes are gone although ACOR reported
+success. To limit the loss, set `min-replicas-to-write 1` and `min-replicas-max-lag`, so that
+a master without a replica refuses writes. After a failover, check that your latest changes
+are still there.
+
+Running instances then move to the older dictionary. Plain V2 does so at the next read, and V3
+at the next poll, 30 seconds by default. A `Preset` or `EnableCache` instance can keep serving
+the lost words while the old master stays up, so set
+[`InvalidationPollInterval`](../../guides/redis-backed-engine/#invalidation-safety).
+
+### Moving a Cluster slot pauses writes
+
+While Redis moves the slot of a collection key by key, reads work and writes can fail with
+`TRYAGAIN`. Retry the write when the slot has moved. If V3 reports `ErrCommitUnknown`,
+[resolve the operation](../../reference/versioned/#ambiguous-commits) first.
+
 ### Ring can lose writes
 
 A Ring client moves keys to the remaining shards when a shard stops answering. During that

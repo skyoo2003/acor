@@ -75,3 +75,15 @@ func TestRedisResilienceZeroFallsBackToDefaults(t *testing.T) {
 		t.Errorf("DialTimeout = %v, want positive go-redis default", opt.DialTimeout)
 	}
 }
+
+func TestClusterStateReloadInterval(t *testing.T) {
+	client, err := newRedisClient(&AhoCorasickArgs{Addrs: []string{createTestRedisServer(t).Addr()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if got := client.(*redis.ClusterClient).Options().ClusterStateReloadInterval; got > 10*time.Second {
+		t.Errorf("ClusterStateReloadInterval = %v, want at most 10s", got)
+	}
+}

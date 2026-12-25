@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'Writes to a Redis Cluster resume about 10 seconds after a master dies instead of up to 60, because ACOR no longer inherits the longer cluster reload interval that go-redis introduced in v9.22.0.'
+time: 2026-12-25T12:20:00+09:00
+custom:
+  Issue: "300"
