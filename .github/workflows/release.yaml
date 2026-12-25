@@ -41,11 +41,11 @@ jobs:
     # in CI: the CI job is path-filtered, and a tag can be pushed at a commit
     # whose merge never matched those paths. Runs before GoReleaser so a stale
     # NOTICE fails the release rather than shipping inside the archives, the
-    # images, and the brew bottle.
+    # images, and the brew cask.
     - name: Check third-party notices
       run: make license-check
     # Short-lived token scoped to the homebrew-tap repository only, for the
-    # brews section in .goreleaser.yaml, which owns the tap coordinates. The
+    # homebrew_casks section in .goreleaser.yaml, which owns the tap coordinates. The
     # owner defaults to this repository's owner. Expires with the job, so
     # nothing long-lived is stored anywhere.
     - name: Mint a Homebrew tap token
@@ -59,7 +59,7 @@ jobs:
       uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # goreleaser-action v7
       with:
         distribution: goreleaser
-        version: "v2.18.1"
+        version: "v2.20.6"
         args: release --clean --release-notes changes/${{ github.ref_name }}.md
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
