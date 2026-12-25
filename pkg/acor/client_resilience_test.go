@@ -75,3 +75,17 @@ func TestRedisResilienceZeroFallsBackToDefaults(t *testing.T) {
 		t.Errorf("DialTimeout = %v, want positive go-redis default", opt.DialTimeout)
 	}
 }
+
+// A cluster client finds the replacement for a dead master only when it reloads the
+// cluster state, so a longer interval is a longer write outage.
+func TestClusterStateReloadInterval(t *testing.T) {
+	client, err := newRedisClient(&AhoCorasickArgs{Addrs: []string{createTestRedisServer(t).Addr()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if got := client.(*redis.ClusterClient).Options().ClusterStateReloadInterval; got > 10*time.Second {
+		t.Errorf("ClusterStateReloadInterval = %v, want at most 10s", got)
+	}
+}
