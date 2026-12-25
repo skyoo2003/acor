@@ -76,8 +76,6 @@ func TestRedisResilienceZeroFallsBackToDefaults(t *testing.T) {
 	}
 }
 
-// A cluster client finds the replacement for a dead master only when it reloads the
-// cluster state, so a longer interval is a longer write outage.
 func TestClusterStateReloadInterval(t *testing.T) {
 	client, err := newRedisClient(&AhoCorasickArgs{Addrs: []string{createTestRedisServer(t).Addr()}})
 	if err != nil {
