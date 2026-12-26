@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`FindParallel` and `FindIndexParallel` no longer miss a keyword at a chunk boundary when `Overlap` is at least about half of `ChunkSize`.'
+time: 2026-12-26T13:05:00+09:00
+custom:
+  Issue: "310"

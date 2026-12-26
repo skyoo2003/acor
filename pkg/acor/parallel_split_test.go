@@ -65,16 +65,14 @@ func runeSplitChunks(text string, opts *ParallelOptions) []chunk {
 			boundary = end
 		}
 
-		chunkText := string(runes[start:boundary])
+		chunkEnd, nextStart := boundary, boundary-opts.Overlap
+		if nextStart <= start {
+			chunkEnd, nextStart = min(boundary+opts.Overlap, len(runes)), boundary
+		}
 		chunks = append(chunks, chunk{
-			text:       chunkText,
+			text:       string(runes[start:chunkEnd]),
 			textOffset: start,
 		})
-
-		nextStart := boundary - opts.Overlap
-		if nextStart <= start {
-			nextStart = boundary
-		}
 		start = nextStart
 	}
 

@@ -19,7 +19,7 @@ import (
 const versionRandBytes = 2
 
 // versionTimestampMask masks the lower 48 bits of a nanosecond timestamp,
-// covering ~89 years of precision. Used by generateVersion to pack the
+// which repeat after about 3.3 days. Used by generateVersion to pack the
 // timestamp into the lower portion of the version int64.
 const versionTimestampMask int64 = 0xFFFFFFFFFFFF
 
@@ -28,9 +28,9 @@ const versionTimestampMask int64 = 0xFFFFFFFFFFFF
 // generateVersion returns a unique version by packing a nanosecond timestamp into
 // the lower 48 bits and a random suffix into the upper 16 bits. This avoids int64
 // overflow from additive mixing and makes the encoding easy to reason about.
-// The 48-bit timestamp covers ~89 years of nanosecond precision, far exceeding
-// any practical use case. The 16-bit random suffix (65536 values) prevents
-// collisions when multiple instances generate versions within the same nanosecond.
+// The timestamp repeats after about 3.3 days, so versions are not ordered and are only
+// compared for equality. The 16-bit random suffix (65536 values) makes a collision
+// unlikely when instances generate versions at the same nanosecond of that period.
 func generateVersion() (int64, error) {
 	b := make([]byte, versionRandBytes)
 	if _, err := rand.Read(b); err != nil {

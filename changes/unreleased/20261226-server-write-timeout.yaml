@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`server.NewHTTPServer` now limits a response to 30 seconds after the request headers, so a client that does not read cannot hold a connection forever. Set `WriteTimeout` on the returned server if slow clients need longer.'
+time: 2026-12-26T13:05:00+09:00
+custom:
+  Issue: "310"

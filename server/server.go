@@ -19,6 +19,10 @@ const (
 	// defaultReadTimeout covers the body too. Without it a client that sends one byte
 	// at a time holds a goroutine forever.
 	defaultReadTimeout = 15 * time.Second
+	// defaultWriteTimeout starts with the body, so it leaves at least 15 seconds after
+	// a slow upload to search and respond. Without it a client that never reads its
+	// response holds the connection forever.
+	defaultWriteTimeout = 30 * time.Second
 )
 
 type Service interface {
@@ -96,6 +100,7 @@ func NewHTTPServer(addr string, service Service) *http.Server {
 		Handler:           NewHTTPHandler(service),
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
 		ReadTimeout:       defaultReadTimeout,
+		WriteTimeout:      defaultWriteTimeout,
 	}
 }
 
