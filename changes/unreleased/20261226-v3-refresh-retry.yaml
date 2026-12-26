@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'A V3 instance now retries a failed refresh after 250 ms and refreshes when its Pub/Sub connection returns, instead of serving the old dictionary until the next poll, 30 seconds by default.'
+time: 2026-12-26T13:02:00+09:00
+custom:
+  Issue: "308"

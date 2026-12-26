@@ -118,6 +118,8 @@ Alert on growing `RefreshFailures`, a persistent observed version gap, and a sta
 `LastRefreshSuccess` alongside the writer's commit time. Versions are equality
 tokens; subtracting them or sorting their strings cannot measure lag.
 Use `WaitForVersion` with a bounded context for a specific read-after-write probe.
+A failed refresh is retried after 250 ms, then after twice the previous delay up to
+`PollInterval`, and each failed attempt increments `RefreshFailures`.
 Polling and retries mean `PollInterval` is not an upper bound on refresh lag.
 
 Measure process RSS and Go GC pauses separately from Redis memory. Redis storage

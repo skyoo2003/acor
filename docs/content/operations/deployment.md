@@ -167,7 +167,7 @@ a master without a replica refuses writes. After a failover, check that your lat
 are still there.
 
 Running instances then move to the older dictionary. Plain V2 does so at the next read, and V3
-at the next poll, 30 seconds by default. A `Preset` or `EnableCache` instance can keep serving
+when it subscribes again or at the next poll, 30 seconds by default. A `Preset` or `EnableCache` instance can keep serving
 the lost words while the old master stays up, so set
 [`InvalidationPollInterval`](../../guides/redis-backed-engine/#invalidation-safety).
 
