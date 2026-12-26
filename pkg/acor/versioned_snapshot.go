@@ -27,6 +27,9 @@ type v3Lease struct {
 	shards  map[uint16]struct{} // Guarded by owner.mu; mirrors share the global deadline.
 }
 
+// v3Writers names the lease set of writers, which blocks Prune.
+const v3Writers = "writers"
+
 // Redis time is authoritative for leases, retention, and fencing.
 const v3Now = `local t=redis.call('TIME'); local now=t[1]*1000+math.floor(t[2]/1000); `
 
@@ -36,18 +39,25 @@ func (v *VersionedCollection) acquire(ctx context.Context, expected Version, wri
 	}
 	set := "leases"
 	if writer {
-		set = "writers"
+		set = v3Writers
 	}
+	// go-redis resends a script whose reply was lost. If active changed in between, the
+	// first copy already granted a lease that this conflict must take back.
 	const script = v3Now + `
  if redis.call('EXISTS',KEYS[1])==1 then return {'maintenance'} end
  local active=redis.call('GET',KEYS[2])
- if ARGV[1]~='' and active~=ARGV[1] then return {'conflict'} end
+ if ARGV[1]~='' and active~=ARGV[1] then
+ redis.call('ZREM',KEYS[3],ARGV[1]..'/'..ARGV[2])
+ return {'conflict'}
+ end
  local member=active..'/'..ARGV[2]
  redis.call('ZADD',KEYS[3],now+ARGV[3],member)
  return {active,member}`
 	keys := []string{v.key(v3Maintenance), v.key("active"), v.key(set)}
-	r, err := v.client.Eval(ctx, script, keys, string(expected), v3ID(), v.opts.LeaseDuration.Milliseconds()).StringSlice()
+	id := v3ID()
+	r, err := v.client.Eval(ctx, script, keys, string(expected), id, v.opts.LeaseDuration.Milliseconds()).StringSlice()
 	if err != nil {
+		v.abandonLease(id, err)
 		return nil, "", err
 	}
 	if len(r) == 1 {
@@ -66,6 +76,57 @@ func (v *VersionedCollection) acquire(ctx context.Context, expected Version, wri
 	v.leases[l] = struct{}{}
 	v.mu.Unlock()
 	return l, Version(r[0]), nil
+}
+
+// abandonLease hands a lease request that failed with err to the refresh loop.
+func (v *VersionedCollection) abandonLease(id string, err error) {
+	var reply redis.Error
+	if errors.As(err, &reply) {
+		return // Redis answered, so it granted nothing.
+	}
+	v.mu.Lock()
+	v.abandoned[id] = time.Now()
+	v.mu.Unlock()
+	select {
+	case v.cleanup <- struct{}{}:
+	default:
+	}
+}
+
+// releaseAbandoned removes the leases that Redis granted to abandoned requests. A
+// member ends in the request ID; the generation before it may be unknown here.
+func (v *VersionedCollection) releaseAbandoned(ctx context.Context) error {
+	v.mu.Lock()
+	ids := make([]any, 0, len(v.abandoned))
+	for id, sent := range v.abandoned {
+		if time.Since(sent) > v.opts.LeaseDuration+v3CleanupTimeout {
+			delete(v.abandoned, id) // Expired in Redis too.
+			continue
+		}
+		ids = append(ids, id)
+	}
+	v.mu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	const script = `
+ local ids={}
+ for _,id in ipairs(ARGV) do ids[id]=true end
+ for _,key in ipairs(KEYS) do
+ for _,member in ipairs(redis.call('ZRANGE',key,0,-1)) do
+ if ids[string.match(member,'[^/]*$')] then redis.call('ZREM',key,member) end
+ end
+ end
+ return 1`
+	if err := v.client.Eval(ctx, script, []string{v.key(v3Writers), v.key("leases")}, ids...).Err(); err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, id := range ids {
+		delete(v.abandoned, id.(string))
+	}
+	return nil
 }
 func (l *v3Lease) check(ctx context.Context) error {
 	if l.closed.Load() {
@@ -99,7 +160,7 @@ func (l *v3Lease) renew(ctx context.Context) {
 	if err == nil && ok == 0 {
 		l.expired.Store(true)
 	}
-	if err == nil && ok == 1 && l.set == "writers" {
+	if err == nil && ok == 1 && l.set == v3Writers {
 		l.owner.mu.Lock()
 		shards := make([]uint16, 0, len(l.shards))
 		for shard := range l.shards {
@@ -131,7 +192,7 @@ func (l *v3Lease) release(ctx context.Context) error {
 	l.owner.mu.Unlock()
 	err := l.owner.client.ZRem(ctx, l.owner.key(l.set), l.member).Err()
 	for _, shard := range shards {
-		err = errors.Join(err, l.owner.client.ZRem(ctx, l.owner.shardKey(shard, "writers"), l.member).Err())
+		err = errors.Join(err, l.owner.client.ZRem(ctx, l.owner.shardKey(shard, v3Writers), l.member).Err())
 	}
 	return err
 }

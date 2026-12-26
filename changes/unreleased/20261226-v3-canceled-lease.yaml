@@ -1,5 +1,5 @@
 kind: Fixed
-body: 'A V3 write or snapshot whose context is canceled now releases its lease; a canceled write could make `Prune` return `ErrMaintenance` for up to five minutes.'
+body: 'A V3 write or snapshot that is canceled, or whose lease request gets no reply, no longer leaves its lease in Redis; such a write could make `Prune` return `ErrMaintenance` for up to five minutes.'
 time: 2026-12-26T13:03:00+09:00
 custom:
   Issue: "308"

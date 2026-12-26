@@ -160,6 +160,10 @@ type VersionedCollection struct {
 	status    VersionedStatus
 	leases    map[*v3Lease]struct{}
 	wake      chan struct{}
+	// abandoned holds the IDs of lease requests without a reply, and when they were
+	// sent. Redis may have granted them. Guarded by mu.
+	abandoned map[string]time.Time
+	cleanup   chan struct{}
 }
 
 func v3ID() string {
@@ -198,6 +202,7 @@ func OpenVersioned(ctx context.Context, opts *VersionedOptions) (*VersionedColle
 	v := &VersionedCollection{
 		client: client, opts: o, prefix: "{acor-v3-" + v3Hash([]byte(o.Redis.Name)) + "}:",
 		ctx: bg, cancel: cancel, leases: make(map[*v3Lease]struct{}), wake: make(chan struct{}, 1),
+		abandoned: make(map[string]time.Time), cleanup: make(chan struct{}, 1),
 	}
 	if err = v.initialize(ctx); err != nil {
 		cancel()
@@ -414,30 +419,22 @@ func (v *VersionedCollection) refreshLoop() {
 			return
 		case <-ticker.C:
 		case <-retry:
+		case <-v.cleanup:
+			// Redis just failed to answer, so give it the usual delay.
+			if retry == nil {
+				retry = time.After(retryDelay)
+			}
+			continue
 		case <-v.wake:
 		case _, ok := <-ch:
 			if !ok {
 				ch = nil
 			}
 		}
-		timer := time.NewTimer(v.opts.RefreshDebounce)
-		select {
-		case <-v.ctx.Done():
-			timer.Stop()
+		if !v.debounce(ch) {
 			return
-		case <-timer.C:
 		}
-		// Drain only events already buffered. A fixed bound prevents a busy publisher
-		// from turning this into an unbounded trailing-edge debounce.
-		pending := len(ch)
-		for range pending {
-			<-ch
-		}
-		select {
-		case <-v.wake:
-		default:
-		}
-		if v.refresh(v.ctx) == nil {
+		if v.refresh(v.ctx) == nil && v.releaseAbandoned(v.ctx) == nil {
 			retry, retryDelay = nil, v3RetryMin
 			continue
 		}
@@ -445,6 +442,29 @@ func (v *VersionedCollection) refreshLoop() {
 		retry = time.After(retryDelay)
 		retryDelay = min(retryDelay+retryDelay, max(v3RetryMin, v.opts.PollInterval))
 	}
+}
+
+// debounce waits for RefreshDebounce and drops the wakes that arrived by then. It
+// returns false once the collection is closed.
+func (v *VersionedCollection) debounce(ch <-chan any) bool {
+	timer := time.NewTimer(v.opts.RefreshDebounce)
+	select {
+	case <-v.ctx.Done():
+		timer.Stop()
+		return false
+	case <-timer.C:
+	}
+	// Drain only events already buffered. A fixed bound prevents a busy publisher
+	// from turning this into an unbounded trailing-edge debounce.
+	pending := len(ch)
+	for range pending {
+		<-ch
+	}
+	select {
+	case <-v.wake:
+	default:
+	}
+	return true
 }
 
 // WaitForVersion waits for a complete local generation at the given committed
@@ -497,6 +517,7 @@ func (v *VersionedCollection) Close() error {
 	for _, l := range leases {
 		_ = l.release(ctx)
 	}
+	_ = v.releaseAbandoned(ctx)
 	return v.client.Close()
 }
 
