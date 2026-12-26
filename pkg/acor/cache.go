@@ -10,7 +10,7 @@ import (
 
 type trieCache struct {
 	mu     sync.RWMutex
-	loadMu sync.Mutex
+	load   *cacheLoad // in progress, or nil
 	engine *matchengine.Engine
 	valid  bool
 	// version is the stored version engine was built from. See invalidateUnless.
@@ -21,6 +21,32 @@ type trieCache struct {
 	// selfSkip holds the IDs this instance published, so the listener can skip
 	// the invalidation the publisher already applied. See selfSkipSet.
 	selfSkip selfSkipSet
+}
+
+// cacheLoad is a load that other readers wait for. err is set before done closes, and
+// stays nil when only the loading caller's ctx ended.
+type cacheLoad struct {
+	done chan struct{}
+	err  error
+}
+
+// joinLoad returns the load in progress, or starts one that the caller must run and
+// pass to finishLoad.
+func (c *trieCache) joinLoad() (load *cacheLoad, started bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.load != nil {
+		return c.load, false
+	}
+	c.load = &cacheLoad{done: make(chan struct{})}
+	return c.load, true
+}
+
+func (c *trieCache) finishLoad(load *cacheLoad) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load = nil
+	close(load.done)
 }
 
 // buildKeywordEngine builds the match engine used where no Preset was chosen: V1,

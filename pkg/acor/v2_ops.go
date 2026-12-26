@@ -249,17 +249,42 @@ func (o *v2Operations) loadEngine(ctx context.Context) (*matchengine.Engine, err
 	// here too, which is what makes Misses-Rebuilds the work the coalescing saved.
 	o.stats.miss()
 
-	o.cache.loadMu.Lock()
-	defer o.cache.loadMu.Unlock()
+	for {
+		load, started := o.cache.joinLoad()
+		if started {
+			return o.runLoad(ctx, load)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-load.done:
+		}
+		// Retrying a failed load one reader at a time would make the last of N
+		// readers wait for N timeouts.
+		if load.err != nil {
+			return nil, load.err
+		}
+		// Another goroutine loaded while this one waited, so no fetch of its own is
+		// needed — but it still waited, so it was counted a miss above.
+		if engine, valid := o.cache.getEngine(); valid {
+			return engine, nil
+		}
+	}
+}
 
-	// Double-check after acquiring lock: another goroutine loaded while this one
-	// waited, so no fetch of its own is needed — but it still waited, so it was
-	// counted a miss above.
+func (o *v2Operations) runLoad(ctx context.Context, load *cacheLoad) (*matchengine.Engine, error) {
+	defer o.cache.finishLoad(load)
+	// A load that finished just before joinLoad needs no repeat.
 	if engine, valid := o.cache.getEngine(); valid {
 		return engine, nil
 	}
-
-	return o.loadCache(ctx)
+	engine, err := o.loadCache(ctx)
+	// The socket can time out at ctx's deadline just before ctx itself reports it.
+	deadline, bounded := ctx.Deadline()
+	if ctx.Err() == nil && (!bounded || time.Now().Before(deadline)) {
+		load.err = err
+	}
+	return engine, err
 }
 
 // --- publishInvalidate ---
