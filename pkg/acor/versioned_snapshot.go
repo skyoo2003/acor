@@ -111,7 +111,15 @@ func (l *v3Lease) renew(ctx context.Context) {
 		}
 	}
 }
+
+// close releases the lease even when ctx has ended. A lease left in Redis blocks
+// Prune until it expires.
 func (l *v3Lease) close(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), v3CleanupTimeout)
+	defer cancel()
+	return l.release(ctx)
+}
+func (l *v3Lease) release(ctx context.Context) error {
 	l.closed.Store(true)
 	l.expired.Store(true)
 	l.owner.mu.Lock()
@@ -177,7 +185,8 @@ func (s *Snapshot) Version() Version { return s.manifest.Version }
 // Count returns the pinned keyword count without I/O.
 func (s *Snapshot) Count() int { return s.manifest.Count }
 
-// Close releases the generation lease. Subsequent reads fail.
+// Close releases the generation lease, even if ctx has already ended. Subsequent
+// reads fail.
 func (s *Snapshot) Close(ctx context.Context) error { return s.lease.close(ctx) }
 
 // DictionaryPage lists keywords in bucket number, then lexical order. An empty

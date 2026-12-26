@@ -34,6 +34,7 @@ const (
 	v3MillisPerSecond = 1000
 	v3PageHint        = 1024
 	v3DebounceDefault = 20 * time.Millisecond
+	v3RetryMin        = 250 * time.Millisecond
 )
 
 var (
@@ -400,14 +401,19 @@ func (v *VersionedCollection) refreshLoop() {
 	defer v.wg.Done()
 	sub := v.client.Subscribe(v.ctx, v.key("events"))
 	defer func() { _ = sub.Close() }()
-	ch := sub.Channel()
+	// Subscription messages wake the loop too: a write may have been missed while
+	// the connection was down.
+	ch := sub.ChannelWithSubscriptions()
 	ticker := time.NewTicker(v.opts.PollInterval)
 	defer ticker.Stop()
+	var retry <-chan time.Time
+	retryDelay := v3RetryMin
 	for {
 		select {
 		case <-v.ctx.Done():
 			return
 		case <-ticker.C:
+		case <-retry:
 		case <-v.wake:
 		case _, ok := <-ch:
 			if !ok {
@@ -431,7 +437,13 @@ func (v *VersionedCollection) refreshLoop() {
 		case <-v.wake:
 		default:
 		}
-		_ = v.refresh(v.ctx)
+		if v.refresh(v.ctx) == nil {
+			retry, retryDelay = nil, v3RetryMin
+			continue
+		}
+		// The event that announced this version is gone, so do not wait for the poll.
+		retry = time.After(retryDelay)
+		retryDelay = min(retryDelay+retryDelay, max(v3RetryMin, v.opts.PollInterval))
 	}
 }
 
@@ -483,7 +495,7 @@ func (v *VersionedCollection) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), v3CleanupTimeout)
 	defer cancel()
 	for _, l := range leases {
-		_ = l.close(ctx)
+		_ = l.release(ctx)
 	}
 	return v.client.Close()
 }
