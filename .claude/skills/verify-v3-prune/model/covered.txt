@@ -171,6 +171,9 @@ func (v *VersionedCollection) loadManifest(ctx context.Context, version Version)
 		return nil, ErrInvalidVersion
 	}
 	data, err := v.client.Get(ctx, v.key("gen:"+string(version))).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, ErrVersionedCorrupt
+	}
 	if err != nil {
 		return nil, err
 	}

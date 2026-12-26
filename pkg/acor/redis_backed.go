@@ -122,24 +122,33 @@ func newRedisBacked(ctx context.Context, args *AhoCorasickArgs) (*redisBackedAC,
 	ac.selfSkip.cleanupEvery = args.SelfInvalidationCleanupInterval
 
 	if needsInit {
-		if err := initV2Trie(ctx, redisClient, args.Name); err != nil {
+		if err = initV2Trie(ctx, redisClient, args.Name); err != nil {
 			acCancel()
 			_ = storage.Close()
 			return nil, err
 		}
 	}
 
-	if _, err := ac.reloadFromRedis(ctx, ac.generation); err != nil {
-		acCancel()
-		_ = storage.Close()
-		return nil, err
-	}
-
-	if err := ac.startListener(ctx); err != nil {
+	// Subscribe before reading, or a write in between would never be noticed.
+	if err = ac.startListener(ctx); err != nil {
 		acCancel()
 		_ = storage.Close()
 		return nil, fmt.Errorf("pub/sub setup failed: %w", err)
 	}
+
+	ac.mu.RLock()
+	generation := ac.generation
+	ac.mu.RUnlock()
+	engine, err := ac.reloadFromRedis(ctx, generation)
+	if err != nil {
+		_ = ac.Close()
+		return nil, err
+	}
+	// An invalidation during the load leaves the instance stale. Info still reports
+	// what was loaded, as it does for any other stale instance.
+	ac.mu.Lock()
+	ac.engine = engine
+	ac.mu.Unlock()
 
 	if ac.pollInterval > 0 {
 		go pollEvery(ac.ctx, ac.stopCh, ac.pollInterval, ac.pollVersion)

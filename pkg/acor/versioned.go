@@ -485,7 +485,9 @@ func (v *VersionedCollection) WaitForVersion(ctx context.Context, version Versio
 		if err := v.check(ctx); err != nil {
 			return err
 		}
-		if e := v.current.Load(); e != nil && e.sequence >= sequence {
+		// An equal sequence can be another version: a failover may drop a commit, and
+		// the next one then reuses its number.
+		if e := v.current.Load(); e != nil && (e.version == version || e.sequence > sequence) {
 			return nil
 		}
 		select {

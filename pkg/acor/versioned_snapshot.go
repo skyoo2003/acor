@@ -387,7 +387,7 @@ func v3DecodeBucket(b v3Bucket, chunks []*redis.StringCmd) ([]string, error) {
 	for i, h := range b.Chunks {
 		data, err := chunks[i].Bytes()
 		if err != nil {
-			if b.sharded && errors.Is(err, redis.Nil) {
+			if errors.Is(err, redis.Nil) {
 				return nil, ErrVersionedCorrupt
 			}
 			return nil, err

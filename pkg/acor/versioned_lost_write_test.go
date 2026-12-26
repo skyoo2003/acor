@@ -52,10 +52,10 @@ func TestVersionedMissingDataIsCorrupt(t *testing.T) {
 			if err != nil || len(keys) == 0 {
 				t.Fatalf("keys = (%v, %v)", keys, err)
 			}
-			if err := v.client.Del(ctx, keys...).Err(); err != nil {
+			if err = v.client.Del(ctx, keys...).Err(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := v.Add(ctx, r.Version, "word"); !errors.Is(err, ErrVersionedCorrupt) {
+			if _, err = v.Add(ctx, r.Version, "word"); !errors.Is(err, ErrVersionedCorrupt) {
 				t.Errorf("write = %v, want ErrVersionedCorrupt", err)
 			}
 			_, err = OpenVersioned(ctx, &VersionedOptions{Redis: AhoCorasickArgs{Addr: addr, Name: "no-poll"}})

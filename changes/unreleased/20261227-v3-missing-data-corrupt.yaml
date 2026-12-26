@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'V3 returns `ErrVersionedCorrupt` instead of `redis: nil` when a chunk of a one-shard collection or a generation record is missing, so the server answers `500` instead of `404`.'
+time: 2026-12-27T12:00:00+09:00
+custom:
+  Issue: "313"

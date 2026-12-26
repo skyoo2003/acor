@@ -305,7 +305,7 @@ func TestVersionedReuseLeasePrune(t *testing.T) {
 	if err != nil || result.Generations == 0 {
 		t.Fatal(result, err)
 	}
-	if _, err = v.manifest(ctx, r.Version); !errors.Is(err, redis.Nil) {
+	if _, err = v.manifest(ctx, r.Version); !errors.Is(err, ErrVersionedCorrupt) {
 		t.Fatal(err)
 	}
 	if err = v.WaitForVersion(ctx, r.Version); err != nil {

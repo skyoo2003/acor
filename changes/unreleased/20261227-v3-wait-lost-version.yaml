@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'After a failover loses a V3 commit, `WaitForVersion` no longer returns success for the next commit while the instance still searches the lost version.'
+time: 2026-12-27T12:00:00+09:00
+custom:
+  Issue: "313"
