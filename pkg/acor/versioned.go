@@ -30,6 +30,7 @@ const (
 	v3LeaseDefault    = 5 * time.Minute
 	v3WaitPoll        = 10 * time.Millisecond
 	v3CleanupTimeout  = 5 * time.Second
+	v3CleanupGrace    = 250 * time.Millisecond
 	v3PairLength      = 2
 	v3MillisPerSecond = 1000
 	v3PageHint        = 1024
@@ -163,7 +164,9 @@ type VersionedCollection struct {
 	// abandoned holds the IDs of lease requests without a reply, and when they were
 	// sent. Redis may have granted them. Guarded by mu.
 	abandoned map[string]time.Time
-	cleanup   chan struct{}
+	// unreleased holds closed leases that may still be in Redis. Guarded by mu.
+	unreleased []*v3Lease
+	cleanup    chan struct{}
 }
 
 func v3ID() string {

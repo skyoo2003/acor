@@ -46,6 +46,7 @@ TLC output goes to `tmp/verify-v3-prune/<config>.out` (git-ignored).
 | `pkg/acor/versioned_snapshot.go` | `renew` | an expired lease never returns: `*LeaseExpires` |
 | `pkg/acor/versioned_snapshot.go` | `close` | same effect as `*LeaseExpires` |
 | `pkg/acor/versioned_snapshot.go` | `release` | same effect as `*LeaseExpires` |
+| `pkg/acor/versioned_snapshot.go` | `releaseUnreleased` | same effect as `*LeaseExpires`; no operation uses these leases |
 | `pkg/acor/versioned_snapshot.go` | `releaseAbandoned` | same effect as `*LeaseExpires`; no operation uses these leases |
 | `pkg/acor/versioned_shards.go` | `mirrorWriter` | `MirrorRead`, `MirrorWrite` |
 | `pkg/acor/versioned_shards.go` | `loadManifest` | `ReadReferences` |
