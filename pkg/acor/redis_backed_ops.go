@@ -30,6 +30,7 @@ func (ac *redisBackedAC) add(ctx context.Context, keyword string) (int, error) {
 }
 
 func (ac *redisBackedAC) tryAdd(ctx context.Context, keyword string) (int, error) {
+	afterCommit := ac.beginWrite()
 	snap, err := readTrieSnapshot(ctx, ac.storage, ac.name)
 	if err != nil {
 		return 0, err
@@ -47,7 +48,7 @@ func (ac *redisBackedAC) tryAdd(ctx context.Context, keyword string) (int, error
 
 	// planAdd folded the keyword into snap, so the snapshot is the authoritative
 	// post-write state; see applyCommittedWrite for why the local set is not.
-	ac.applyCommittedWrite(snap, newVersion)
+	afterCommit(snap, newVersion)
 	return 1, nil
 }
 
@@ -67,6 +68,7 @@ func (ac *redisBackedAC) remove(ctx context.Context, keyword string) (int, error
 }
 
 func (ac *redisBackedAC) tryRemove(ctx context.Context, keyword string) (int, error) {
+	afterCommit := ac.beginWrite()
 	snap, err := readTrieSnapshot(ctx, ac.storage, ac.name)
 	if err != nil {
 		return 0, err
@@ -83,7 +85,7 @@ func (ac *redisBackedAC) tryRemove(ctx context.Context, keyword string) (int, er
 	}
 
 	// planRemove already dropped the keyword from snap; see tryAdd.
-	ac.applyCommittedWrite(snap, newVersion)
+	afterCommit(snap, newVersion)
 	return 1, nil
 }
 
@@ -129,12 +131,13 @@ func (ac *redisBackedAC) findIndex(ctx context.Context, text string) (map[string
 
 // flush removes all keywords from the automaton.
 func (ac *redisBackedAC) flush(ctx context.Context) error {
+	afterCommit := ac.beginWrite()
 	if err := flushV2Keys(ctx, ac.storage, ac.name); err != nil {
 		ac.afterWrite(ctx, 0, err)
 		return err
 	}
 
-	ac.applyCommittedWrite(&trieSnapshot{}, 0)
+	afterCommit(&trieSnapshot{}, 0)
 
 	ac.publishInvalidate(ctx)
 	return nil

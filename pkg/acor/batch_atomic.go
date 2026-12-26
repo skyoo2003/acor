@@ -33,14 +33,18 @@ var (
 	_ batchPlanner = (*v2Operations)(nil)
 )
 
-// applyManyAtomic runs the shared V2 snapshot-plan-CAS loop. afterCommit is used
-// by preset mode to install the committed snapshot in its local engine.
+// applyManyAtomic runs the shared V2 snapshot-plan-CAS loop. Preset mode passes its
+// beginWrite as begin, to install the committed snapshot in its local engine.
 func applyManyAtomic(ctx context.Context, storage kvStorage, client redis.UniversalClient, name string,
 	keywords []string, clearOutputs bool,
 	plan func(*trieSnapshot, []string) (map[string][]string, []string),
-	afterCommit func(*trieSnapshot, int64)) ([]string, error) {
+	begin func() func(*trieSnapshot, int64)) ([]string, error) {
 	var applied []string
 	_, err := retryOnConflict(ctx, func() (int, error) {
+		var afterCommit func(*trieSnapshot, int64)
+		if begin != nil {
+			afterCommit = begin()
+		}
 		snap, err := readTrieSnapshot(ctx, storage, name)
 		if err != nil {
 			return 0, err
@@ -73,16 +77,27 @@ func applyManyAtomic(ctx context.Context, storage kvStorage, client redis.Univer
 
 func (ac *redisBackedAC) addManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	added, err := applyManyAtomic(ctx, ac.storage, ac.redisClient, ac.name, keywords,
-		false, planAddMany, ac.applyCommittedWrite)
+		false, planAddMany, ac.beginWrite)
 	ac.afterWrite(ctx, len(added), err)
 	return added, err
 }
 
 func (ac *redisBackedAC) removeManyAtomic(ctx context.Context, keywords []string) ([]string, error) {
 	removed, err := applyManyAtomic(ctx, ac.storage, ac.redisClient, ac.name, keywords,
-		true, planRemoveMany, ac.applyCommittedWrite)
+		true, planRemoveMany, ac.beginWrite)
 	ac.afterWrite(ctx, len(removed), err)
 	return removed, err
+}
+
+// beginWrite must be called before a write reads or changes Redis. The write passes
+// its committed snapshot to the returned function.
+func (ac *redisBackedAC) beginWrite() func(*trieSnapshot, int64) {
+	ac.mu.RLock()
+	defer ac.mu.RUnlock()
+	generation := ac.generation
+	return func(snap *trieSnapshot, newVersion int64) {
+		ac.applyCommittedWrite(generation, snap, newVersion)
+	}
 }
 
 // applyCommittedWrite installs a write's own committed snapshot as the local view,
@@ -96,12 +111,20 @@ func (ac *redisBackedAC) removeManyAtomic(ctx context.Context, keywords []string
 // poller will re-fetch). snap is authoritative instead — the CAS that just
 // succeeded proves Redis was still at snap's version, and the plan functions
 // already folded this write into snap.Keywords.
-func (ac *redisBackedAC) applyCommittedWrite(snap *trieSnapshot, newVersion int64) {
+//
+// That holds only up to the commit. If the generation moved since beginWrite, another
+// write may have committed after this one and its invalidation is already consumed, so
+// the engine is left stale for the next read to reload.
+func (ac *redisBackedAC) applyCommittedWrite(begun uint64, snap *trieSnapshot, newVersion int64) {
 	ac.mu.Lock()
+	overtaken := ac.generation != begun
 	ac.generation++
 	generation := ac.generation
 	ac.serving.Store(nil)
 	ac.mu.Unlock()
+	if overtaken {
+		return
+	}
 	keywords, engine := ac.prepareSnapshot(snap)
 	ac.mu.Lock()
 	defer ac.mu.Unlock()
