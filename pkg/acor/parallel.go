@@ -62,12 +62,12 @@ func splitChunks(text string, opts *ParallelOptions) []chunk {
 		if boundary.runes <= start.runes {
 			boundary = end
 		}
-		chunks = append(chunks, chunk{text: text[start.bytes:boundary.bytes], textOffset: start.runes})
-
-		next := boundary.retreat(text, opts.Overlap)
+		chunkEnd, next := boundary, boundary.retreat(text, opts.Overlap)
 		if next.runes <= start.runes {
-			next = boundary
+			// Stepping back would not move forward, so this chunk reaches ahead instead.
+			chunkEnd, next = boundary.advance(text, opts.Overlap), boundary
 		}
+		chunks = append(chunks, chunk{text: text[start.bytes:chunkEnd.bytes], textOffset: start.runes})
 		start = next
 	}
 }

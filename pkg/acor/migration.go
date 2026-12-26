@@ -403,6 +403,7 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 			}
 		}
 
+		pipe.Del(ac.ctx, rolledBackKey(ac.name))
 		pipe.Rename(ac.ctx, tempTrieKey, trieKey(ac.name))
 		if len(outputs) > 0 {
 			pipe.Rename(ac.ctx, tempOutputsKey, outputsKey(ac.name))
@@ -431,15 +432,20 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 	if ac.cache != nil {
 		ac.cache.invalidate()
 	}
-	payload := invalidationPayload(ac.name, newInvalidationID())
-	if pubErr := ac.redisClient.Publish(ac.ctx, invalidateChannelPrefix+ac.name, payload).Err(); pubErr != nil && ac.logger != nil {
-		ac.logger.Printf("warning: failed to publish cache invalidation after migration: %v", pubErr)
-	}
+	ac.publishSchemaChange()
 
 	result.Status = migrationStatusSuccess
 	result.DurationMs = time.Since(start).Milliseconds()
 
 	return result, nil
+}
+
+// publishSchemaChange makes instances with a local dictionary reload.
+func (ac *AhoCorasick) publishSchemaChange() {
+	payload := invalidationPayload(ac.name, newInvalidationID())
+	if err := ac.redisClient.Publish(ac.ctx, invalidateChannelPrefix+ac.name, payload).Err(); err != nil && ac.logger != nil {
+		ac.logger.Printf("warning: failed to publish cache invalidation after a schema change: %v", err)
+	}
 }
 
 // RollbackToV1 reverts the collection from V2 schema back to V1 schema.
@@ -458,6 +464,10 @@ func (ac *AhoCorasick) MigrateV1ToV2(opts *MigrationOptions) (*MigrationResult, 
 //     an old client, not a way to keep working on V1.
 //   - Local caching stops. The listener is shut down and the cache dropped,
 //     because V1 does not support one.
+//
+// Restart every other V2 instance of the collection afterwards. Until then it finds an
+// empty dictionary, and its Add returns ErrV1ReadOnly. An instance of v1.10.0 or earlier
+// must stop before the rollback: its Add creates V2 keys that hide the V1 data again.
 //
 // Weigh it against simply not migrating: rolling back is not free and does not
 // restore the state the instance had before MigrateV1ToV2 ran.
@@ -478,9 +488,15 @@ func (ac *AhoCorasick) RollbackToV1() error {
 		return errors.New("V1 keys not found - rollback not possible")
 	}
 
-	if _, err := ac.redisClient.Del(ac.ctx, trieKey(ac.name), outputsKey(ac.name), nodesKey(ac.name)).Result(); err != nil {
+	_, err = ac.redisClient.TxPipelined(ac.ctx, func(pipe redis.Pipeliner) error {
+		pipe.Set(ac.ctx, rolledBackKey(ac.name), 1, 0)
+		pipe.Del(ac.ctx, trieKey(ac.name), outputsKey(ac.name), nodesKey(ac.name))
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("failed to delete V2 keys: %w", err)
 	}
+	ac.publishSchemaChange()
 
 	ac.schemaVersion = SchemaV1
 

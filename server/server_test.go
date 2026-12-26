@@ -297,6 +297,9 @@ func TestNewHTTPServer(t *testing.T) {
 	if srv.ReadTimeout == 0 {
 		t.Error("a client that trickles its body can hold a goroutine forever")
 	}
+	if srv.WriteTimeout <= srv.ReadTimeout {
+		t.Error("a client that never reads its response can hold the connection forever, or a slow upload leaves no time to respond")
+	}
 }
 
 func TestHTTPHandlerRemove(t *testing.T) {

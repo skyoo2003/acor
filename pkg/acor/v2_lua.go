@@ -16,6 +16,10 @@ import (
 // go-redis resends a script whose reply was lost. Finding newVersion already stored
 // means this very write committed, so that is a success and not a conflict.
 //
+// After RollbackToV1, creating the trie again would hide the V1 keywords, so the script
+// writes nothing and returns -1. V1 keywords that were never migrated do not stop a
+// write: an instance opened with SchemaV2 ignores them.
+//
 // Add and remove differ only in whether stale output states must be dropped
 // first: add rewrites the states it touched, remove replaces the whole set.
 // That is the clearOutputs flag.
@@ -37,6 +41,9 @@ var v2WriteScript = redis.NewScript(`
 	end
 	if currentVersion and currentVersion ~= oldVersion then
 		return 0
+	end
+	if not currentVersion and redis.call('EXISTS', trieKey) == 0 and redis.call('EXISTS', KEYS[3], KEYS[4]) == 2 then
+		return -1
 	end
 
 	redis.call('HSET', trieKey, 'keywords', keywords, 'prefixes', prefixes, 'version', newVersion)
@@ -62,24 +69,27 @@ var v2WriteScript = redis.NewScript(`
 type v2ScriptArgs struct {
 	TrieKey    string
 	OutputsKey string
-	OldVersion int64
-	NewVersion int64
-	Keywords   string // JSON array of keywords
-	Prefixes   string // JSON array of trie prefixes
-	Outputs    string // JSON object: state -> JSON array of matched keywords
+	// RolledBackKey and V1Key both exist while RollbackToV1 is in effect.
+	RolledBackKey string
+	V1Key         string
+	OldVersion    int64
+	NewVersion    int64
+	Keywords      string // JSON array of keywords
+	Prefixes      string // JSON array of trie prefixes
+	Outputs       string // JSON object: state -> JSON array of matched keywords
 	// ClearOutputs drops the outputs hash before writing, for removes where a
 	// state's output list may have shrunk to nothing.
 	ClearOutputs bool
 }
 
 // runV2Script evaluates v2WriteScript and returns its reply: 1 when the write
-// committed, 0 when the optimistic-lock version check failed.
+// committed, 0 when the optimistic-lock version check failed, -1 after RollbackToV1.
 //
 // ClearOutputs goes out as a bool: go-redis encodes it as the "1"/"0" the
 // script compares against, so there is no flag string to keep in sync.
 func runV2Script(ctx context.Context, client redis.UniversalClient, args *v2ScriptArgs) (int64, error) {
 	return v2WriteScript.Run(ctx, client,
-		[]string{args.TrieKey, args.OutputsKey},
+		[]string{args.TrieKey, args.OutputsKey, args.RolledBackKey, args.V1Key},
 		args.OldVersion, args.NewVersion, args.Keywords,
 		args.Prefixes, args.Outputs, args.ClearOutputs).Int64()
 }

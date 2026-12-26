@@ -19,7 +19,7 @@ import (
 const versionRandBytes = 2
 
 // versionTimestampMask masks the lower 48 bits of a nanosecond timestamp,
-// covering ~89 years of precision. Used by generateVersion to pack the
+// which repeat after about 3.3 days. Used by generateVersion to pack the
 // timestamp into the lower portion of the version int64.
 const versionTimestampMask int64 = 0xFFFFFFFFFFFF
 
@@ -28,9 +28,9 @@ const versionTimestampMask int64 = 0xFFFFFFFFFFFF
 // generateVersion returns a unique version by packing a nanosecond timestamp into
 // the lower 48 bits and a random suffix into the upper 16 bits. This avoids int64
 // overflow from additive mixing and makes the encoding easy to reason about.
-// The 48-bit timestamp covers ~89 years of nanosecond precision, far exceeding
-// any practical use case. The 16-bit random suffix (65536 values) prevents
-// collisions when multiple instances generate versions within the same nanosecond.
+// The timestamp repeats after about 3.3 days, so versions are not ordered and are only
+// compared for equality. The 16-bit random suffix (65536 values) makes a collision
+// unlikely when instances generate versions at the same nanosecond of that period.
 func generateVersion() (int64, error) {
 	b := make([]byte, versionRandBytes)
 	if _, err := rand.Read(b); err != nil {
@@ -119,11 +119,13 @@ func parseTrieSnapshot(trieData map[string]string) (*trieSnapshot, error) {
 func marshalTrieArgs(name string, snap *trieSnapshot, outputs map[string]string,
 	newVersion int64, clearOutputs bool) (*v2ScriptArgs, error) {
 	args := &v2ScriptArgs{
-		TrieKey:      trieKey(name),
-		OutputsKey:   outputsKey(name),
-		OldVersion:   snap.Version,
-		NewVersion:   newVersion,
-		ClearOutputs: clearOutputs,
+		TrieKey:       trieKey(name),
+		OutputsKey:    outputsKey(name),
+		RolledBackKey: rolledBackKey(name),
+		V1Key:         keywordKey(name),
+		OldVersion:    snap.Version,
+		NewVersion:    newVersion,
+		ClearOutputs:  clearOutputs,
 	}
 	var err error
 	if args.Keywords, err = toJSON(snap.Keywords); err != nil {
@@ -175,8 +177,11 @@ func commitV2Write(ctx context.Context, client redis.UniversalClient, name strin
 	if err != nil {
 		return 0, newRedisError(opCommit, trieKey(name), err)
 	}
-	if result == 0 {
+	switch result {
+	case 0:
 		return 0, ErrConcurrencyConflict
+	case -1:
+		return 0, newOperationError("write", SchemaV2, ErrV1ReadOnly)
 	}
 	return newVersion, nil
 }
@@ -209,7 +214,7 @@ func flushV2Keys(ctx context.Context, storage kvStorage, name string) error {
 	tKey := trieKey(name)
 	err := storage.TxPipelined(ctx, func(pipe pipeliner) error {
 		// nodesKey is only written during migration; including it here ensures a clean state.
-		if err := pipe.Del(ctx, outputsKey(name), nodesKey(name), tKey); err != nil {
+		if err := pipe.Del(ctx, outputsKey(name), nodesKey(name), rolledBackKey(name), tKey); err != nil {
 			return err
 		}
 		return pipe.HSet(ctx, tKey, emptyTrieFields())

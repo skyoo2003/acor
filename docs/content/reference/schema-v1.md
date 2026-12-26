@@ -36,7 +36,10 @@ acor -name mycollection -force migrate-rollback   # back to the kept V1 keys
 
 Without `-keep-old-keys`, `migrate` deletes the V1 keys and there is nothing to roll back
 to. `migrate-rollback` deletes every keyword added since the migration, so it refuses to run
-without `-force`.
+without `-force`. Restart every other V2 instance of the collection afterwards. Until then
+it finds an empty dictionary, and its `Add` returns `ErrV1ReadOnly`. An instance of v1.10.0 or
+earlier must stop before the rollback, because its `Add` creates V2 keys that hide the V1 data
+again.
 
 ## Which schema opens
 
