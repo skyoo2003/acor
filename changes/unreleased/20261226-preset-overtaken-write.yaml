@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'A `Preset` instance no longer goes back to an older dictionary when the reply to its own write arrives after a newer write; it kept the old keywords until the next write or reconnect.'
+time: 2026-12-26T13:00:00+09:00
+custom:
+  Issue: "306"
