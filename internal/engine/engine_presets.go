@@ -3,7 +3,7 @@
 package engine
 
 // defaultBandDepth is the trie depth at which Balanced's DFA transitions stop and
-// NFA failure-link fallback takes over. Speed uses a full DFA and MemoryEfficient
+// NFA failure-link fallback takes over, or earlier for a large alphabet. Speed uses a full DFA and MemoryEfficient
 // a pure NFA, so neither consults it.
 const defaultBandDepth = 3
 
