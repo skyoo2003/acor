@@ -343,7 +343,7 @@ func (v *VersionedCollection) stageAll(ctx context.Context, l *v3Lease, stages [
 		}
 	}
 	if len(groups) == 0 {
-		return v.stageBatch(ctx, l, global)
+		return v.stageBatches(ctx, l, global)
 	}
 	group, workCtx := errgroup.WithContext(ctx)
 	group.SetLimit(v.shardConcurrency(len(groups)))
@@ -352,23 +352,37 @@ func (v *VersionedCollection) stageAll(ctx context.Context, l *v3Lease, stages [
 			if err := v.mirrorWriter(workCtx, l, shard); err != nil {
 				return err
 			}
-			for len(work) > 0 {
-				n := min(len(work), v3StageBatch)
-				if err := v.stageBatch(workCtx, l, work[:n]); err != nil {
-					return err
-				}
-				work = work[n:]
-			}
-			return nil
+			return v.stageBatches(workCtx, l, work)
 		})
 	}
 	if err := group.Wait(); err != nil {
 		return err
 	}
-	return v.stageBatch(ctx, l, global)
+	return v.stageBatches(ctx, l, global)
 }
 
-const v3StageBatch = 64
+// go-redis sets one write deadline, 5 seconds by default, for a whole pipeline. A
+// batch must be small enough to reach Redis in that time on a slow link.
+const (
+	v3StageBatch      = 64
+	v3StageBatchBytes = 4 << 20
+)
+
+// stageBatches stages in order, so a record can follow the records it refers to.
+func (v *VersionedCollection) stageBatches(ctx context.Context, l *v3Lease, stages []v3Stage) error {
+	for len(stages) > 0 {
+		n, size := 0, 0
+		for n < min(len(stages), v3StageBatch) && (n == 0 || size+len(stages[n].data) <= v3StageBatchBytes) {
+			size += len(stages[n].data)
+			n++
+		}
+		if err := v.stageBatch(ctx, l, stages[:n]); err != nil {
+			return err
+		}
+		stages = stages[n:]
+	}
+	return nil
+}
 
 func (v *VersionedCollection) stageBatch(ctx context.Context, l *v3Lease, stages []v3Stage) error {
 	if len(stages) == 0 {

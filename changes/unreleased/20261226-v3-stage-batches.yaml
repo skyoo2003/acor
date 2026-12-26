@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'A large V3 `Replace`, `CopyV2` or `Reshard` into the default one-shard layout now reaches Redis in batches of at most 64 records and 4 MiB, so it no longer times out on a slow link.'
+time: 2026-12-26T13:04:00+09:00
+custom:
+  Issue: "309"
