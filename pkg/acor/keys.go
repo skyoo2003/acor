@@ -55,6 +55,12 @@ func nodesKey(name string) string {
 	return keyPrefix(name) + ":nodes"
 }
 
+// rolledBackKey exists from RollbackToV1 until the next migration or flush. V2 writes
+// refuse to recreate the trie while it does.
+func rolledBackKey(name string) string {
+	return keyPrefix(name) + ":rolledback"
+}
+
 // emptyTrieFields returns the hash fields written to initialize an empty V2
 // trie. The version is stamped fresh on each call.
 func emptyTrieFields() map[string]interface{} {

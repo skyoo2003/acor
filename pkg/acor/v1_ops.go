@@ -181,7 +181,7 @@ func (o *v1Operations) flush(_ context.Context) error {
 	}
 	o.logger.Println(fmt.Sprintf("Flush() > DEL Key(%s)", sKey))
 
-	if err := o.storage.Del(ctx, kKey); err != nil {
+	if err := o.storage.Del(ctx, kKey, rolledBackKey(o.name)); err != nil {
 		return newRedisError("DEL", kKey, err)
 	}
 	o.logger.Println(fmt.Sprintf("Flush() > DEL Key(%s)", kKey))

@@ -70,7 +70,8 @@ var (
 	// Preset mode already answers reads from a local engine kept fresh by the same
 	// Pub/Sub invalidation, so the trie cache would be a redundant second copy.
 	ErrCacheWithPreset = errors.New("EnableCache cannot be combined with Preset")
-	// ErrV1ReadOnly is returned by Add and Remove on a V1 collection. V1 is
+	// ErrV1ReadOnly is returned by Add and Remove on a V1 collection, and by writes of
+	// an instance still open as V2 after RollbackToV1. V1 is
 	// deprecated and takes no new data: the schema spreads a collection over one key
 	// per prefix, suffix, output, and node, and keeping two write paths alive means
 	// every change has to be correct in both.

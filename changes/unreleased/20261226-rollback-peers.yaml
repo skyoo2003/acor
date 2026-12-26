@@ -1,5 +1,5 @@
 kind: Fixed
-body: '`RollbackToV1` now makes instances with `EnableCache` or a `Preset` drop the deleted V2 dictionary. Stop other V2 instances before a rollback, because their next `Add` creates V2 keys that hide the V1 data.'
+body: 'After `RollbackToV1`, instances with `EnableCache` or a `Preset` drop the deleted V2 dictionary, and `Add` on an instance still open as V2 returns `ErrV1ReadOnly` instead of creating V2 keys that hide the V1 data. A new key, `{name}:rolledback`, marks the rollback until the next migration or flush.'
 time: 2026-12-26T13:05:00+09:00
 custom:
   Issue: "310"

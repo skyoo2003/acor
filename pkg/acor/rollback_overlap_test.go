@@ -3,6 +3,7 @@
 package acor
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 )
 
 func TestRollbackToV1InvalidatesPeers(t *testing.T) {
-	for _, mode := range faultModes[1:] {
+	for _, mode := range faultModes {
 		t.Run(mode.name, func(t *testing.T) {
 			addr := miniredis.RunT(t).Addr()
 			ac, err := Create(&AhoCorasickArgs{Addr: addr, Name: "faults", SchemaVersion: SchemaV1})
@@ -30,6 +31,34 @@ func TestRollbackToV1InvalidatesPeers(t *testing.T) {
 				t.Fatal(err)
 			}
 			requireEventually(t, "peer to drop the deleted dictionary", finds(t, peer))
+
+			if n, err := peer.Add("new"); n != 0 || !errors.Is(err, ErrV1ReadOnly) {
+				t.Errorf("Add on a V2 peer = (%d, %v), want ErrV1ReadOnly", n, err)
+			}
+			if _, err := peer.AddMany([]string{"new"}, &BatchOptions{Mode: BatchModeTransactional}); !errors.Is(err, ErrV1ReadOnly) {
+				t.Errorf("AddMany on a V2 peer = %v, want ErrV1ReadOnly", err)
+			}
+			restarted := openFaultTest(t, AhoCorasickArgs{}, addr)
+			if !finds(t, restarted, "old")() {
+				t.Error("the V1 data is hidden after a write by a V2 peer")
+			}
+
+			// Both documented ways forward make the collection writable again.
+			migrate := func() error {
+				_, err := restarted.MigrateV1ToV2(&MigrationOptions{KeepOldKeys: true})
+				return err
+			}
+			for _, forward := range []func() error{migrate, peer.Flush} {
+				if err := restarted.RollbackToV1(); err != nil {
+					t.Fatal(err)
+				}
+				if err := forward(); err != nil {
+					t.Fatal(err)
+				}
+				if n, err := peer.Add("new"); n != 1 || err != nil {
+					t.Errorf("Add = (%d, %v), want (1, nil)", n, err)
+				}
+			}
 		})
 	}
 }

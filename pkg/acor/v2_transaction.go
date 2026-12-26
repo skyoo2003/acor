@@ -119,11 +119,13 @@ func parseTrieSnapshot(trieData map[string]string) (*trieSnapshot, error) {
 func marshalTrieArgs(name string, snap *trieSnapshot, outputs map[string]string,
 	newVersion int64, clearOutputs bool) (*v2ScriptArgs, error) {
 	args := &v2ScriptArgs{
-		TrieKey:      trieKey(name),
-		OutputsKey:   outputsKey(name),
-		OldVersion:   snap.Version,
-		NewVersion:   newVersion,
-		ClearOutputs: clearOutputs,
+		TrieKey:       trieKey(name),
+		OutputsKey:    outputsKey(name),
+		RolledBackKey: rolledBackKey(name),
+		V1Key:         keywordKey(name),
+		OldVersion:    snap.Version,
+		NewVersion:    newVersion,
+		ClearOutputs:  clearOutputs,
 	}
 	var err error
 	if args.Keywords, err = toJSON(snap.Keywords); err != nil {
@@ -175,8 +177,11 @@ func commitV2Write(ctx context.Context, client redis.UniversalClient, name strin
 	if err != nil {
 		return 0, newRedisError(opCommit, trieKey(name), err)
 	}
-	if result == 0 {
+	switch result {
+	case 0:
 		return 0, ErrConcurrencyConflict
+	case -1:
+		return 0, newOperationError("write", SchemaV2, ErrV1ReadOnly)
 	}
 	return newVersion, nil
 }
@@ -209,7 +214,7 @@ func flushV2Keys(ctx context.Context, storage kvStorage, name string) error {
 	tKey := trieKey(name)
 	err := storage.TxPipelined(ctx, func(pipe pipeliner) error {
 		// nodesKey is only written during migration; including it here ensures a clean state.
-		if err := pipe.Del(ctx, outputsKey(name), nodesKey(name), tKey); err != nil {
+		if err := pipe.Del(ctx, outputsKey(name), nodesKey(name), rolledBackKey(name), tKey); err != nil {
 			return err
 		}
 		return pipe.HSet(ctx, tKey, emptyTrieFields())
