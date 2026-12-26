@@ -80,9 +80,8 @@ request. `.changie.yaml` enforces the shape with `block: false` and
    This builds the release Dockerfile and checks the stamped binary, target
    system architecture, and bundled license notices. Docker must support both
    AMD64 and ARM64 execution; CI configures ARM64 emulation on its AMD64 runner.
-   GoReleaser is pinned to v2.18.1 in CI and the release workflow. Its supported
-   `brews` configuration still emits a deprecation warning; keep the existing
-   Formula install path until a separate Homebrew Cask migration is verified.
+   GoReleaser is pinned to v2.20.6 in CI and the release workflow. The cask's
+   `install_steps` hook needs v2.19.0 or later.
 
 3. **Batch the fragments** into a version file:
 
@@ -145,6 +144,7 @@ request. `.changie.yaml` enforces the shape with `block: false` and
    - **Docker images** pushed to `ghcr.io/skyoo2003/acor`, tagged
      `<tag>-alpine`, `vMAJOR.MINOR-alpine`, `vMAJOR-alpine`, and `latest-alpine`
      (built from `Dockerfile.goreleaser`).
+   - A **Homebrew cask**, `Casks/acor.rb`, pushed to `skyoo2003/homebrew-tap`.
    - A **GitHub release** named `vX.Y.Z` with the changie notes as its body.
 
 Release mode is `replace`, so re-running the tag build overwrites the existing
@@ -160,6 +160,21 @@ a pre-release tag unless you mean to.
 - GitHub release exists with the expected notes and artifacts.
 - `docker pull ghcr.io/skyoo2003/acor:vX.Y.Z-alpine` works.
 - `latest-alpine` points at the new version.
+- `brew install skyoo2003/tap/acor` installs the new version.
+
+## Retiring the Homebrew formula (once)
+
+Releases up to v1.10.0 published `Formula/acor.rb`. GoReleaser writes the cask but
+does not remove the formula, and Homebrew prefers a formula over a cask of the same
+name. After the first release that pushes `Casks/acor.rb`, change
+`skyoo2003/homebrew-tap` in one commit:
+
+- Add `"acor": "skyoo2003/tap"` to `tap_migrations.json`, and keep the other entries.
+- Delete `Formula/acor.rb` and the old `acor.rb` at the tap root.
+
+Do not do this before the cask exists, or `brew install skyoo2003/tap/acor` finds
+nothing. On the next `brew update`, Homebrew installs the cask for users who trust
+it, and prints the commands to run for everyone else.
 
 ## Rollback
 

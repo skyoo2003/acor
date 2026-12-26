@@ -225,7 +225,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # goreleaser-action v7
         with:
           distribution: goreleaser
-          version: "v2.18.1"
+          version: "v2.20.6"
           args: build --snapshot --clean --single-target
       - name: Verify documentation examples compile
         run: make docs-verify

@@ -21,7 +21,7 @@ builds:
   main: ./cmd/acor
   # Stamps `acor version`. Without this a release binary reports its "dev"
   # default, so a bug report would not say which release it came from.
-  # .Version, not .Tag: it is the unprefixed number the brew formula, the OCI
+  # .Version, not .Tag: it is the unprefixed number the brew cask, the OCI
   # image.version label, and the archive names all carry, so `acor version` agrees
   # with whatever the user downloaded.
   ldflags:
@@ -73,10 +73,13 @@ checksum:
   algorithm: sha256
   name_template: 'CHECKSUMS'
 
-# Publishes Formula/acor.rb to skyoo2003/homebrew-tap. The token comes from a
+# Publishes Casks/acor.rb to skyoo2003/homebrew-tap. The token comes from a
 # GitHub App installed only on that repository: the job's own GITHUB_TOKEN
 # cannot write to another repo.
-brews:
+#
+# A cask, because GoReleaser deprecated `brews` for pre-built binaries. The cask
+# stages the whole archive, so LICENSE and NOTICE come with the binary.
+homebrew_casks:
 - ids:
   - acor
   repository:
@@ -86,17 +89,16 @@ brews:
   homepage: "https://github.com/skyoo2003/acor"
   description: "Aho-Corasick multi-pattern string matching on Redis or Valkey"
   license: "Apache-2.0"
-  install: |
-    bin.install "acor"
-    # A bottle contains the installed prefix, not the archive it was built from,
-    # so the notices have to be installed to survive a `brew install`. Adding them
-    # to archives.files above is not enough on its own.
-    doc.install "LICENSE", "NOTICE"
-  # Every real command needs a Redis/Valkey server, so the only things assertable
-  # here are the stamped version and the usage text on exit code 2.
-  test: |
-    assert_match version.to_s, shell_output("#{bin}/acor version")
-    assert_match "Usage:", shell_output("#{bin}/acor 2>&1", 2)
+  # The binaries are not signed or notarized, so Gatekeeper blocks the first run
+  # unless the quarantine attribute is removed.
+  # The backticks hand {{staged_path}} to Homebrew. GoReleaser would expand it as
+  # its own template.
+  hooks:
+    post:
+      install_steps: |
+        on_macos do
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ `{{staged_path}}` }}/acor"]
+        end
 
 dockers_v2:
 - images:

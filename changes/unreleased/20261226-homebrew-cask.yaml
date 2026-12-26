@@ -1,0 +1,5 @@
+kind: Changed
+body: 'Homebrew now installs ACOR as a cask instead of a formula, because GoReleaser deprecated formulas for pre-built binaries. The command is still `brew install skyoo2003/tap/acor`.'
+time: 2026-12-26T12:00:00+09:00
+custom:
+  Issue: "305"
