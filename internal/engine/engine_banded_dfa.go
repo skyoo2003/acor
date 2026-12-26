@@ -2,10 +2,6 @@
 
 package engine
 
-import (
-	"math"
-)
-
 // bandedDFA wraps a Double-Array Trie with precomputed DFA transitions for
 // states at shallow depth (band). States beyond the band use standard NFA.
 //
@@ -22,13 +18,18 @@ type bandedDFA struct {
 	band []int32
 	// bandOff[s] is s's row offset, or bandNotBanded when s is outside the band
 	// and has to fall back to the NFA walk.
-	bandOff   []int32
+	bandOff []int32
+	// bandDepth is the deepest band to build; maxBandEntries can make it shallower.
 	bandDepth int
 }
 
 const (
 	// bandNotBanded marks a state with no precomputed DFA row.
 	bandNotBanded int32 = -1
+	// maxBandEntries limits the band to 16 MiB. A larger one leaves the CPU cache, so
+	// scans get slower than on the NFA path. It exceeds the number of Unicode
+	// characters, so the root row always fits.
+	maxBandEntries = 1 << 22
 )
 
 // Compile-time check that balancedEngine satisfies matchEngine.
@@ -73,14 +74,21 @@ func (bd *bandedDFA) buildDFABand() {
 		bd.bandOff[s] = bandNotBanded
 	}
 
-	// State ids share an int32 with hasOutputBit, and row offsets must index an
-	// int32-addressed slice. A dictionary too large for either bound still works:
-	// it runs entirely on the NFA path, which needs no packing. Every int32
-	// conversion below is inside this guard.
-	rows := bandRows(dat, bd.bandDepth)
-	if dat.size >= int(hasOutputBit) || alphaSize == 0 || rows > math.MaxInt32/alphaSize {
+	// State ids share an int32 with hasOutputBit. A dictionary too large for that
+	// still works: it runs entirely on the NFA path, which needs no packing. Every
+	// int32 conversion below is inside this guard and maxBandEntries.
+	if dat.size >= int(hasOutputBit) || alphaSize == 0 {
 		bd.band = nil
 		return
+	}
+
+	// A row has one entry per distinct character, so Hangul or CJK keywords could need
+	// gigabytes. A shallower band finds the same matches.
+	depth := bd.bandDepth
+	rows := bandRows(dat, depth)
+	for depth > 0 && rows > maxBandEntries/alphaSize {
+		depth--
+		rows = bandRows(dat, depth)
 	}
 
 	// Assign row offsets in the same pass that fills them: a running counter is all
@@ -89,7 +97,7 @@ func (bd *bandedDFA) buildDFABand() {
 	off := int32(0)
 	for s := datRootPos; s < dat.size; s++ {
 		dat.guard.check()
-		if !inBand(dat, s, bd.bandDepth) {
+		if !inBand(dat, s, depth) {
 			continue
 		}
 		bd.bandOff[s] = off
@@ -98,7 +106,7 @@ func (bd *bandedDFA) buildDFABand() {
 			next := dat.followFailByCode(s, ai)
 			bd.band[off+int32(ai)] = packState(next, next < len(dat.hasOutput) && dat.hasOutput[next]) //nolint:gosec // G115: ai < alphaSize, bounded above.
 		}
-		off += int32(alphaSize) //nolint:gosec // G115: rows*alphaSize fits int32 per the guard.
+		off += int32(alphaSize) //nolint:gosec // G115: rows*alphaSize is at most maxBandEntries.
 	}
 }
 

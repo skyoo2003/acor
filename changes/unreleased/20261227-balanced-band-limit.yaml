@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`PresetBalanced`, the default engine, now limits its transition table to 16 MiB, because 50,000 Hangul keywords could need 921 MiB. Matches are unchanged.'
+time: 2026-12-27T12:10:00+09:00
+custom:
+  Issue: "314"
