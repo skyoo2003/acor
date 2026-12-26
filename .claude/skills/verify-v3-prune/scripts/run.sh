@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Usage: run.sh [check|sync|variants]   (default: check). See ../SKILL.md.
+# Usage: run.sh [check|sync|variants|accept]   (default: check). See ../SKILL.md.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 root=$(git -C "$here" rev-parse --show-toplevel)
 out=$root/tmp/verify-v3-prune
+snapshot=$here/model/covered.txt
 mkdir -p "$out"
 cd "$root"
 
@@ -51,26 +52,36 @@ symbol() {
     on && NF'
 }
 
-# Compares the covered code in the working tree with the sync commit.
-sync() {
-  local commit file name changed=0 old new other
-  commit=$(sed -n 's/^Sync commit: `\([0-9a-f]*\)`.*/\1/p' "$here/SKILL.md")
-  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "sync commit '$commit' not found" >&2; return 2; }
+# Prints every symbol of the coverage table as it is in the working tree.
+covered() {
+  local file name text
   while read -r file name; do
-    old=$(git show "$commit:$file" 2>/dev/null | symbol "$name")
-    new=$( { [ ! -f "$file" ] || cat "$file"; } | symbol "$name")
-    [ -n "$old" ] || { echo "coverage table names $name, but $file at $commit has no such symbol" >&2; return 2; }
-    if [ "$old" != "$new" ]; then
-      [ $changed = 1 ] || echo "COVERED CODE CHANGED since sync commit $commit:"
-      changed=1
-      echo "  $file $name"
-      diff <(echo "$old") <(echo "$new") | sed -n 's/^\([<>]\)/    \1/p' || true
-    fi
+    text=$( { [ ! -f "$file" ] || cat "$file"; } | symbol "$name")
+    [ -n "$text" ] || { echo "coverage table names $name, but $file has no such symbol" >&2; return 2; }
+    printf '== %s %s\n%s\n' "$file" "$name" "$text"
   done < <(sed -n 's/^| `\([^`]*\.go\)` | `\([^`]*\)` |.*/\1 \2/p' "$here/SKILL.md")
-  other=$( { git diff --name-only "$commit" -- 'pkg/acor/versioned*.go'; git ls-files -o --exclude-standard -- 'pkg/acor/versioned*.go'; } | grep -v _test.go | sort -u || true)
-  if [ $changed = 1 ]; then return 3; fi
-  echo "covered code unchanged since $commit"
+}
+
+# Compares the covered code in the working tree with the code the model describes.
+sync() {
+  local since other
+  covered >"$out/covered.txt" || return 2
+  if ! diff -U3 -F '^== ' "$snapshot" "$out/covered.txt" >"$out/covered.diff"; then
+    echo "COVERED CODE CHANGED since the model was last accepted:"
+    sed -n '3,$p' "$out/covered.diff"
+    return 3
+  fi
+  echo "covered code unchanged"
+  since=$(git log -1 --format=%H -- "$snapshot")
+  [ -n "$since" ] || return 0
+  other=$( { git diff --name-only "$since" -- 'pkg/acor/versioned*.go'; git ls-files -o --exclude-standard -- 'pkg/acor/versioned*.go'; } | grep -v _test.go | sort -u || true)
   [ -z "$other" ] || echo "  other V3 code changed; look for new writes or deletes of V3 keys in:" $other
+}
+
+accept() {
+  covered >"$out/covered.txt" || exit 2
+  cp "$out/covered.txt" "$snapshot"
+  echo "accepted: the model describes the covered code in the working tree"
 }
 
 check() {
@@ -103,6 +114,6 @@ variants() {
 }
 
 case ${1:-check} in
-  check|sync|variants) "${1:-check}" ;;
-  *) echo "usage: run.sh [check|sync|variants]" >&2; exit 2 ;;
+  check|sync|variants|accept) "${1:-check}" ;;
+  *) echo "usage: run.sh [check|sync|variants|accept]" >&2; exit 2 ;;
 esac

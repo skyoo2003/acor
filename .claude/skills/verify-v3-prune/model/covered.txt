@@ -1,0 +1,817 @@
+== pkg/acor/versioned_snapshot.go acquire
+func (v *VersionedCollection) acquire(ctx context.Context, expected Version, writer bool) (*v3Lease, Version, error) {
+	if err := v.check(ctx); err != nil {
+		return nil, "", err
+	}
+	set := "leases"
+	if writer {
+		set = v3Writers
+	}
+	// go-redis resends a script whose reply was lost. If active changed in between, the
+	// first copy already granted a lease that this conflict must take back.
+	const script = v3Now + `
+ if redis.call('EXISTS',KEYS[1])==1 then return {'maintenance'} end
+ local active=redis.call('GET',KEYS[2])
+ if ARGV[1]~='' and active~=ARGV[1] then
+ redis.call('ZREM',KEYS[3],ARGV[1]..'/'..ARGV[2])
+ return {'conflict'}
+ end
+ local member=active..'/'..ARGV[2]
+ redis.call('ZADD',KEYS[3],now+ARGV[3],member)
+ return {active,member}`
+	keys := []string{v.key(v3Maintenance), v.key("active"), v.key(set)}
+	id := v3ID()
+	r, err := v.client.Eval(ctx, script, keys, string(expected), id, v.opts.LeaseDuration.Milliseconds()).StringSlice()
+	if err != nil {
+		v.abandonLease(id, err)
+		return nil, "", err
+	}
+	if len(r) == 1 {
+		if r[0] == v3Maintenance {
+			return nil, "", ErrMaintenance
+		}
+		return nil, "", ErrConcurrencyConflict
+	}
+	l := &v3Lease{owner: v, member: r[1], set: set, shards: make(map[uint16]struct{})}
+	v.mu.Lock()
+	if v.closed.Load() {
+		v.mu.Unlock()
+		_ = l.close(ctx)
+		return nil, "", ErrVersionedClosed
+	}
+	v.leases[l] = struct{}{}
+	v.mu.Unlock()
+	return l, Version(r[0]), nil
+}
+== pkg/acor/versioned_snapshot.go renew
+func (l *v3Lease) renew(ctx context.Context) {
+	if l.expired.Load() {
+		return
+	}
+	const script = v3Now + `local e=redis.call('ZSCORE',KEYS[1],ARGV[1]);
+ if not e or tonumber(e)<=now then return 0 end;
+ redis.call('ZADD',KEYS[1],now+ARGV[2],ARGV[1]); return 1`
+	ok, err := l.owner.client.Eval(ctx, script, []string{l.owner.key(l.set)}, l.member, l.owner.opts.LeaseDuration.Milliseconds()).Int()
+	if err == nil && ok == 0 {
+		l.expired.Store(true)
+	}
+	if err == nil && ok == 1 && l.set == v3Writers {
+		l.owner.mu.Lock()
+		shards := make([]uint16, 0, len(l.shards))
+		for shard := range l.shards {
+			shards = append(shards, shard)
+		}
+		l.owner.mu.Unlock()
+		for _, shard := range shards {
+			_ = l.owner.mirrorWriter(ctx, l, shard)
+		}
+	}
+}
+== pkg/acor/versioned_snapshot.go close
+func (l *v3Lease) close(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), v3CleanupTimeout)
+	defer cancel()
+	return l.release(ctx)
+}
+== pkg/acor/versioned_snapshot.go release
+func (l *v3Lease) release(ctx context.Context) error {
+	l.closed.Store(true)
+	l.expired.Store(true)
+	l.owner.mu.Lock()
+	delete(l.owner.leases, l)
+	shards := make([]uint16, 0, len(l.shards))
+	for shard := range l.shards {
+		shards = append(shards, shard)
+	}
+	l.owner.mu.Unlock()
+	err := l.owner.client.ZRem(ctx, l.owner.key(l.set), l.member).Err()
+	for _, shard := range shards {
+		err = errors.Join(err, l.owner.client.ZRem(ctx, l.owner.shardKey(shard, v3Writers), l.member).Err())
+	}
+	return err
+}
+== pkg/acor/versioned_snapshot.go releaseAbandoned
+func (v *VersionedCollection) releaseAbandoned(ctx context.Context) error {
+	v.mu.Lock()
+	ids := make([]any, 0, len(v.abandoned))
+	for id, sent := range v.abandoned {
+		if time.Since(sent) > v.opts.LeaseDuration+v3CleanupTimeout {
+			delete(v.abandoned, id) // Expired in Redis too.
+			continue
+		}
+		ids = append(ids, id)
+	}
+	v.mu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	const script = `
+ local ids={}
+ for _,id in ipairs(ARGV) do ids[id]=true end
+ for _,key in ipairs(KEYS) do
+ for _,member in ipairs(redis.call('ZRANGE',key,0,-1)) do
+ if ids[string.match(member,'[^/]*$')] then redis.call('ZREM',key,member) end
+ end
+ end
+ return 1`
+	if err := v.client.Eval(ctx, script, []string{v.key(v3Writers), v.key("leases")}, ids...).Err(); err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, id := range ids {
+		delete(v.abandoned, id.(string))
+	}
+	return nil
+}
+== pkg/acor/versioned_shards.go mirrorWriter
+func (v *VersionedCollection) mirrorWriter(ctx context.Context, l *v3Lease, shard uint16) error {
+	if l.closed.Load() || l.expired.Load() {
+		return ErrLeaseExpired
+	}
+	const deadline = v3Now + `
+ if redis.call('EXISTS',KEYS[1])==1 then return {} end
+ local e=redis.call('ZSCORE',KEYS[2],ARGV[1])
+ if not e or tonumber(e)<=now then return {} end
+ return {e,(redis.call('GET',KEYS[3]) or '0')..'.5'}`
+	r, err := v.client.Eval(ctx, deadline, []string{v.key(v3Maintenance), v.key("writers"), v.key("fence")}, l.member).StringSlice()
+	if err != nil {
+		return err
+	}
+	if len(r) != v3PairLength {
+		return ErrLeaseExpired
+	}
+	const mirror = v3Now + `
+ if redis.call('EXISTS',KEYS[1])==1 or tonumber(ARGV[2])<=now then return 0 end
+ local fence=redis.call('GET',KEYS[3]) or '0'
+ if tonumber(fence)>tonumber(ARGV[3]) then return 0 end
+ redis.call('SET',KEYS[3],ARGV[3])
+ redis.call('ZADD',KEYS[2],ARGV[2],ARGV[1]); return 1`
+	keys := []string{v.shardKey(shard, v3Maintenance), v.shardKey(shard, "writers"), v.shardKey(shard, "fence")}
+	ok, err := v.client.Eval(ctx, mirror, keys, l.member, r[0], r[1]).Int()
+	if err != nil {
+		return err
+	}
+	if ok != 1 {
+		return ErrLeaseExpired
+	}
+	v.mu.Lock()
+	if l.closed.Load() {
+		v.mu.Unlock()
+		_ = v.client.ZRem(ctx, v.shardKey(shard, "writers"), l.member).Err()
+		return ErrLeaseExpired
+	}
+	l.shards[shard] = struct{}{}
+	v.mu.Unlock()
+	return nil
+}
+== pkg/acor/versioned_shards.go loadManifest
+func (v *VersionedCollection) loadManifest(ctx context.Context, version Version) (*v3Manifest, error) {
+	if !v.valid(version) {
+		return nil, ErrInvalidVersion
+	}
+	data, err := v.client.Get(ctx, v.key("gen:"+string(version))).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var header v3ManifestHeader
+	if json.Unmarshal(data, &header) != nil {
+		return nil, ErrVersionedCorrupt
+	}
+	if len(header.Layout) == 0 {
+		if !header.legacy() {
+			return nil, ErrVersionedCorrupt
+		}
+		return v.legacyManifest(data, version)
+	}
+	var global v3GlobalManifest
+	if json.Unmarshal(data, &global) != nil || global.Version != version || global.Sequence == 0 || global.Count < 0 {
+		return nil, ErrVersionedCorrupt
+	}
+	if global.Layout.validate() != nil || global.Layout.Version != v3ShardedLayoutVersion || len(global.Shards) != int(global.Layout.ShardCount) {
+		return nil, ErrVersionedCorrupt
+	}
+	m := &v3Manifest{Version: version, Sequence: global.Sequence, Count: global.Count, global: &global}
+	if err := v.loadShards(ctx, m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+== pkg/acor/versioned_shards.go loadShards
+func (v *VersionedCollection) loadShards(ctx context.Context, m *v3Manifest) error {
+	count := 0
+	concurrency := v.shardConcurrency(int(m.global.Layout.ShardCount))
+	for start := 0; start < len(m.global.Shards); {
+		end := min(start+concurrency, len(m.global.Shards))
+		cmds := make([]*redis.StringCmd, 0, end-start)
+		_, err := v.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+			for shard := start; shard < end; shard++ {
+				id := m.global.Shards[shard]
+				if len(id) != v3IDLength {
+					return &v3ShardError{shard: shard, err: ErrVersionedCorrupt}
+				}
+				cmds = append(cmds, pipe.Get(ctx, v.shardKey(uint16(shard), "manifest:"+id))) //nolint:gosec // Validated shard count is at most 256.
+			}
+			return nil
+		})
+		if err != nil {
+			for i, cmd := range cmds {
+				if cause := cmd.Err(); cause != nil {
+					if errors.Is(cause, redis.Nil) {
+						cause = ErrVersionedCorrupt
+					}
+					return &v3ShardError{shard: start + i, err: cause}
+				}
+			}
+			return err
+		}
+		for i, cmd := range cmds {
+			data, readErr := cmd.Bytes()
+			if readErr != nil {
+				return &v3ShardError{shard: start + i, err: readErr}
+			}
+			shard := uint16(start + i) //nolint:gosec // Validated shard count is at most 256.
+			n, readErr := v3DecodeShard(data, m, shard)
+			if readErr != nil || n > m.Count-count {
+				return &v3ShardError{shard: int(shard), err: ErrVersionedCorrupt}
+			}
+			count += n
+		}
+		start = end
+	}
+	if count != m.Count {
+		return ErrVersionedCorrupt
+	}
+	return nil
+}
+== pkg/acor/versioned_write.go change
+func (v *VersionedCollection) change(ctx context.Context, expected Version, words []string, mode string) (*WriteResult, error) {
+	if !v.valid(expected) {
+		return nil, ErrInvalidVersion
+	}
+	normalized, err := v3Normalize(words, v.opts.CaseSensitive)
+	if err != nil {
+		return nil, err
+	}
+	l, _, err := v.acquire(ctx, expected, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = l.close(ctx) }()
+	old, err := v.manifest(ctx, expected)
+	if err != nil {
+		return nil, err
+	}
+	next := *old
+	changedShards := make(map[uint16]bool)
+	result := &WriteResult{PreviousVersion: expected, Version: expected, OperationID: v3ID()}
+	stages := make([]v3Stage, 0)
+	var buckets [v3BucketCount][]string
+	for _, w := range normalized {
+		b := v3BucketNumber(w)
+		buckets[b] = append(buckets[b], w)
+	}
+	affected := make([]int, 0, v3BucketCount)
+	for i, input := range &buckets {
+		if mode == "replace" || len(input) != 0 {
+			affected = append(affected, i)
+		}
+	}
+	_, err = v.readBuckets(ctx, old.Buckets[:], affected, func(i int, before []string) {
+		after, added, removed := v3Apply(before, buckets[i], mode)
+		if added == 0 && removed == 0 {
+			return
+		}
+		result.Added += added
+		result.Removed += removed
+		b, bucketStages := v3Stages(after)
+		if old.global != nil {
+			shard := uint16(i) % old.global.Layout.ShardCount //nolint:gosec // Bucket index is at most 4095.
+			b.sharded, b.shard = true, shard
+			changedShards[shard] = true
+			for j := range bucketStages {
+				bucketStages[j].sharded, bucketStages[j].shard = true, shard
+			}
+		}
+		stages = append(stages, bucketStages...)
+		next.Buckets[i] = b
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.prepareCommit(ctx, l, &next, result, stages, changedShards, result.Added != 0 || result.Removed != 0)
+}
+== pkg/acor/versioned_write.go Reshard
+func (v *VersionedCollection) Reshard(ctx context.Context, expected Version, shardCount uint16) (*WriteResult, error) {
+	if !v.valid(expected) {
+		return nil, ErrInvalidVersion
+	}
+	if !v3ValidShardCount(shardCount) {
+		return nil, errors.New("acor: shard count must be a power of two between 1 and 256")
+	}
+	l, _, err := v.acquire(ctx, expected, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = l.close(ctx) }()
+	old, err := v.manifest(ctx, expected)
+	if err != nil {
+		return nil, err
+	}
+	result := &WriteResult{PreviousVersion: expected, Version: expected, OperationID: v3ID()}
+	if v3ManifestLayout(old).ShardCount == shardCount {
+		return v.prepareCommit(ctx, l, old, result, nil, nil, false)
+	}
+	next := &v3Manifest{Version: expected, Sequence: old.Sequence, Count: old.Count}
+	changedShards := make(map[uint16]bool)
+	if shardCount > 1 {
+		next.global = &v3GlobalManifest{Layout: v3Layout{Version: v3ShardedLayoutVersion, ShardCount: shardCount},
+			Shards: make([]string, shardCount)}
+		for shard := range shardCount {
+			changedShards[shard] = true
+		}
+	}
+	stages, err := v.reshardBuckets(ctx, old, next)
+	if err != nil {
+		return nil, err
+	}
+	return v.prepareCommit(ctx, l, next, result, stages, changedShards, true)
+}
+== pkg/acor/versioned_write.go reshardBuckets
+func (v *VersionedCollection) reshardBuckets(ctx context.Context, old, next *v3Manifest) ([]v3Stage, error) {
+	var stages []v3Stage
+	_, err := v.readBuckets(ctx, old.Buckets[:], v3AllBuckets(), func(i int, words []string) {
+		bucket, work := v3Stages(words)
+		if next.global != nil && bucket.Count > 0 {
+			bucket.sharded, bucket.shard = true, uint16(i)%next.global.Layout.ShardCount //nolint:gosec // Bucket index is at most 4095.
+			for j := range work {
+				work[j].sharded, work[j].shard = true, bucket.shard
+			}
+		}
+		next.Buckets[i] = bucket
+		stages = append(stages, work...)
+	})
+	return stages, err
+}
+== pkg/acor/versioned_write.go prepareCommit
+func (v *VersionedCollection) prepareCommit(ctx context.Context, l *v3Lease, next *v3Manifest,
+	result *WriteResult, stages []v3Stage, changedShards map[uint16]bool, changed bool) (*WriteResult, error) {
+	if changed {
+		next.Version = Version(v.id + "." + v3ID())
+		next.Sequence++
+		next.Count += result.Added - result.Removed
+		result.Version = next.Version
+		data := v3NextManifest(next, changedShards, &stages)
+		generation := v3Stage{key: "gen:" + string(next.Version), registry: "generations", id: string(next.Version), data: data}
+		if next.global == nil {
+			stages = append(stages, generation)
+		}
+		if err := v.stageAll(ctx, l, stages); err != nil {
+			return nil, err
+		}
+		if next.global != nil {
+			if err := v.stageAll(ctx, l, []v3Stage{generation}); err != nil {
+				return nil, err
+			}
+			if _, err := v.manifest(ctx, next.Version); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return v.commit(ctx, l, result, next)
+}
+== pkg/acor/versioned_write.go v3NextManifest
+func v3NextManifest(next *v3Manifest, changed map[uint16]bool, stages *[]v3Stage) []byte {
+	if next.global == nil {
+		data, _ := json.Marshal(next)
+		return data
+	}
+	global := *next.global
+	global.Version, global.Sequence, global.Count = next.Version, next.Sequence, next.Count
+	global.Shards = slices.Clone(global.Shards)
+	for shard := range changed {
+		sm := v3ShardManifest{ID: v3ID(), Shard: shard, Buckets: make(map[uint16]v3Bucket)}
+		for i, bucket := range &next.Buckets {
+			if bucket.Count > 0 && uint16(i)%global.Layout.ShardCount == shard { //nolint:gosec // Bucket index is at most 4095.
+				sm.Buckets[uint16(i)] = bucket //nolint:gosec // Bucket index is at most 4095.
+				sm.Count += bucket.Count
+			}
+		}
+		data, _ := json.Marshal(sm)
+		*stages = append(*stages, v3Stage{key: "manifest:" + sm.ID, registry: "manifests", id: sm.ID,
+			data: data, shard: shard, sharded: true})
+		global.Shards[shard] = sm.ID
+	}
+	next.global = &global
+	data, _ := json.Marshal(global)
+	return data
+}
+== pkg/acor/versioned_write.go stageAll
+func (v *VersionedCollection) stageAll(ctx context.Context, l *v3Lease, stages []v3Stage) error {
+	if len(stages) == 0 {
+		return nil
+	}
+	groups := make(map[uint16][]v3Stage)
+	var global []v3Stage
+	for _, stage := range stages {
+		if stage.sharded {
+			groups[stage.shard] = append(groups[stage.shard], stage)
+		} else {
+			global = append(global, stage)
+		}
+	}
+	if len(groups) == 0 {
+		return v.stageBatches(ctx, l, global)
+	}
+	group, workCtx := errgroup.WithContext(ctx)
+	group.SetLimit(v.shardConcurrency(len(groups)))
+	for shard, work := range groups {
+		group.Go(func() error {
+			if err := v.mirrorWriter(workCtx, l, shard); err != nil {
+				return err
+			}
+			return v.stageBatches(workCtx, l, work)
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return v.stageBatches(ctx, l, global)
+}
+== pkg/acor/versioned_write.go stageBatches
+func (v *VersionedCollection) stageBatches(ctx context.Context, l *v3Lease, stages []v3Stage) error {
+	for len(stages) > 0 {
+		n, size := 0, 0
+		for n < min(len(stages), v3StageBatch) && (n == 0 || size+len(stages[n].data) <= v3StageBatchBytes) {
+			size += len(stages[n].data)
+			n++
+		}
+		if err := v.stageBatch(ctx, l, stages[:n]); err != nil {
+			return err
+		}
+		stages = stages[n:]
+	}
+	return nil
+}
+== pkg/acor/versioned_write.go stageBatch
+func (v *VersionedCollection) stageBatch(ctx context.Context, l *v3Lease, stages []v3Stage) error {
+	if len(stages) == 0 {
+		return nil
+	}
+	cmds := make([]*redis.Cmd, 0, len(stages))
+	_, err := v.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for _, stage := range stages {
+			key := v.key
+			if stage.sharded {
+				key = func(suffix string) string { return v.shardKey(stage.shard, suffix) }
+			}
+			cmds = append(cmds, pipe.Eval(ctx, v3StageScript,
+				[]string{key(v3Maintenance), key("writers"), key(stage.key), key(stage.registry)},
+				l.member, stage.data, stage.id))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, cmd := range cmds {
+		ok, err := cmd.Int()
+		if err != nil {
+			return err
+		}
+		if ok == -1 {
+			return ErrVersionedCorrupt
+		}
+		if ok != 1 {
+			return ErrLeaseExpired
+		}
+	}
+	return nil
+}
+== pkg/acor/versioned_write.go v3StageScript
+const v3StageScript = v3Now + `
+ if redis.call('EXISTS',KEYS[1])==1 then return 0 end
+ local e=redis.call('ZSCORE',KEYS[2],ARGV[1])
+ if not e or tonumber(e)<=now then return 0 end
+ local content=redis.call('GET',KEYS[3])
+ if content and content~=ARGV[2] then return -1 end
+ redis.call('ZADD',KEYS[4],'NX',math.floor(now/1000),ARGV[3])
+ redis.call('SET',KEYS[3],ARGV[2],'NX')
+ return 1`
+== pkg/acor/versioned_write.go commit
+func (v *VersionedCollection) commit(ctx context.Context, l *v3Lease, result *WriteResult, next *v3Manifest) (*WriteResult, error) {
+	data, _ := json.Marshal(result)
+	layout := v3ManifestLayout(next)
+	keys := []string{v.key(v3Maintenance), v.key("writers"), v.key("active"), v.key("gen:" + string(result.Version)),
+		v.key("op:" + result.OperationID), v.key("events"), v.key("committed:" + string(result.Version)), v.key("generations"), v.key("meta")}
+	raw, err := v.client.Eval(ctx, v3CommitScript, keys, l.member, string(result.PreviousVersion), string(result.Version), data,
+		next.Sequence, layout.Version, layout.ShardCount).Text()
+	if err != nil {
+		return result, fmt.Errorf("%w: %w", ErrCommitUnknown, err)
+	}
+	switch raw {
+	case "conflict":
+		return nil, ErrConcurrencyConflict
+	case v3Maintenance:
+		return nil, ErrMaintenance
+	case "expired":
+		return nil, ErrLeaseExpired
+	case "missing":
+		return nil, ErrVersionedCorrupt
+	}
+	var committed WriteResult
+	if json.Unmarshal([]byte(raw), &committed) != nil {
+		return result, ErrCommitUnknown
+	}
+	v.signal()
+	return &committed, nil
+}
+== pkg/acor/versioned_write.go v3CommitScript
+const v3CommitScript = v3Now + `
+ local receipt=redis.call('GET',KEYS[5]); if receipt then return receipt end
+ if redis.call('EXISTS',KEYS[1])==1 then return 'maintenance' end
+ local e=redis.call('ZSCORE',KEYS[2],ARGV[1])
+ if not e or tonumber(e)<=now then return 'expired' end
+ if redis.call('GET',KEYS[3])~=ARGV[2] then return 'conflict' end
+ if redis.call('EXISTS',KEYS[4])==0 then return 'missing' end
+ redis.call('SET',KEYS[5],ARGV[4])
+ if ARGV[2]~=ARGV[3] then
+ redis.call('SET',KEYS[3],ARGV[3])
+ redis.call('SET',KEYS[7],ARGV[5])
+ redis.call('ZADD',KEYS[8],math.floor(now/1000),ARGV[3])
+ redis.call('HSET',KEYS[9],'layout',ARGV[6],'shards',ARGV[7])
+ redis.call('PUBLISH',KEYS[6],ARGV[3])
+ end
+ return ARGV[4]`
+== pkg/acor/versioned_prune.go v3MaintenanceTTL
+const v3MaintenanceTTL = 30000
+== pkg/acor/versioned_prune.go v3FenceScript
+const v3FenceScript = `
+ if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+ redis.call('PEXPIRE',KEYS[1],ARGV[2]); return 1`
+== pkg/acor/versioned_prune.go fence
+func (v *VersionedCollection) fence(ctx context.Context, token string) error {
+	n, err := v.client.Eval(ctx, v3FenceScript, []string{v.key("maintenance")}, token, v3MaintenanceTTL).Int()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrMaintenance
+	}
+	return nil
+}
+== pkg/acor/versioned_prune.go Prune
+func (v *VersionedCollection) Prune(ctx context.Context) (*PruneResult, error) {
+	if err := v.check(ctx); err != nil {
+		return nil, err
+	}
+	const acquire = v3Now + `
+ redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',now)
+ redis.call('ZREMRANGEBYSCORE',KEYS[4],'-inf',now)
+ if redis.call('EXISTS',KEYS[1])==1 or redis.call('ZCARD',KEYS[2])>0 then return {} end
+ redis.call('INCR',KEYS[3]); local token=redis.call('GET',KEYS[3])
+ redis.call('SET',KEYS[1],token,'PX',ARGV[1])
+ return {token,tostring(math.floor(now/1000))}`
+	r, err := v.client.Eval(ctx, acquire, []string{v.key("maintenance"), v.key("writers"), v.key("fence"), v.key("leases")}, v3MaintenanceTTL).StringSlice()
+	if err != nil {
+		return nil, err
+	}
+	if len(r) != v3PairLength {
+		return nil, ErrMaintenance
+	}
+	token := r[0]
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), v3CleanupTimeout)
+		defer cancel()
+		const release = `if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`
+		_ = v.client.Eval(cleanup, release, []string{v.key("maintenance")}, token).Err()
+	}()
+	var now int64
+	if _, err = fmt.Sscan(r[1], &now); err != nil {
+		return nil, err
+	}
+	return v.pruneLocked(ctx, token, now)
+}
+== pkg/acor/versioned_prune.go pruneLocked
+func (v *VersionedCollection) pruneLocked(ctx context.Context, token string, now int64) (*PruneResult, error) {
+	keep, gens, err := v.pruneKeep(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	refs, err := v.pruneReferences(ctx, token, keep)
+	if err != nil {
+		return nil, err
+	}
+	deadChunks, err := v.pruneCandidates(ctx, v.key, "chunks", "chunk:", refs)
+	if err != nil {
+		return nil, err
+	}
+	deadGens := make([]string, 0)
+	for _, g := range gens {
+		name := fmt.Sprint(g.Member)
+		if !keep[name] {
+			deadGens = append(deadGens, name)
+		}
+	}
+	result := &PruneResult{}
+	result.Chunks, err = v.pruneDelete(ctx, token, "chunks", "chunk:", deadChunks)
+	if err != nil {
+		return result, err
+	}
+	result.Generations, err = v.pruneDelete(ctx, token, "generations", "gen:", deadGens)
+	if err != nil {
+		return result, err
+	}
+	// Sweep every supported namespace, including abandoned preparations for a
+	// target layout that never acquired a global manifest or became active.
+	err = v.pruneShards(ctx, token, refs, result)
+	return result, err
+}
+== pkg/acor/versioned_prune.go pruneKeep
+func (v *VersionedCollection) pruneKeep(ctx context.Context, now int64) (map[string]bool, []redis.Z, error) {
+	active, err := v.client.Get(ctx, v.key("active")).Result()
+	if err != nil {
+		return nil, nil, err
+	}
+	keep := map[string]bool{active: true}
+	leases, err := v.client.ZRangeWithScores(ctx, v.key("leases"), 0, -1).Result()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, l := range leases {
+		if l.Score > float64(now*v3MillisPerSecond) {
+			generation, _, _ := strings.Cut(fmt.Sprint(l.Member), "/")
+			keep[generation] = true
+		}
+	}
+	gens, err := v.client.ZRangeWithScores(ctx, v.key("generations"), 0, -1).Result()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, g := range gens {
+		if g.Score >= float64(now-v3RetentionSeconds) {
+			keep[fmt.Sprint(g.Member)] = true
+		}
+	}
+	return keep, gens, nil
+}
+== pkg/acor/versioned_prune.go pruneReferences
+func (v *VersionedCollection) pruneReferences(ctx context.Context, token string, keep map[string]bool) (map[string]bool, error) {
+	refs := make(map[string]bool)
+	for generation := range keep {
+		if fenceErr := v.fence(ctx, token); fenceErr != nil {
+			return nil, fenceErr
+		}
+		m, readErr := v.manifest(ctx, Version(generation))
+		if readErr != nil {
+			return nil, readErr
+		}
+		if m.global != nil {
+			for shard, id := range m.global.Shards {
+				refs[v.shardKey(uint16(shard), "manifest:"+id)] = true //nolint:gosec // Validated shard count is at most 256.
+			}
+		}
+		for _, b := range &m.Buckets {
+			for _, h := range b.Chunks {
+				refs[v.bucketChunkKey(b, h)] = true
+			}
+		}
+	}
+	return refs, nil
+}
+== pkg/acor/versioned_prune.go pruneCandidates
+func (v *VersionedCollection) pruneCandidates(ctx context.Context, key func(string) string, registry, prefix string,
+	refs map[string]bool) ([]string, error) {
+	ids, err := v.client.ZRange(ctx, key(registry), 0, -1).Result()
+	if err != nil {
+		return nil, err
+	}
+	dead := make([]string, 0)
+	for _, id := range ids {
+		if !refs[key(prefix+id)] {
+			dead = append(dead, id)
+		}
+	}
+	return dead, nil
+}
+== pkg/acor/versioned_prune.go pruneShards
+func (v *VersionedCollection) pruneShards(ctx context.Context, token string, refs map[string]bool, result *PruneResult) error {
+	for start := uint16(0); start < v3MaxShardCount; start += v3PruneBatch {
+		if err := v.fence(ctx, token); err != nil {
+			return err
+		}
+		end := min(start+v3PruneBatch, v3MaxShardCount)
+		cmds := make([]*redis.IntCmd, 0, end-start)
+		_, err := v.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+			for shard := start; shard < end; shard++ {
+				cmds = append(cmds, pipe.Exists(ctx, v.shardKey(shard, "chunks"), v.shardKey(shard, "manifests"), v.shardKey(shard, "writers")))
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for i, cmd := range cmds {
+			if cmd.Val() == 0 {
+				continue
+			}
+			deleted, err := v.pruneShard(ctx, token, start+uint16(i), refs) //nolint:gosec // Batch index is at most 63.
+			result.Chunks += deleted
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+== pkg/acor/versioned_prune.go pruneShardFence
+func (v *VersionedCollection) pruneShardFence(ctx context.Context, token string, shard uint16) error {
+	const local = v3Now + `
+ local fence=redis.call('GET',KEYS[3]) or '0'
+ if tonumber(fence)>tonumber(ARGV[1]) then return 0 end
+ local owner=redis.call('GET',KEYS[1])
+ if owner and owner~=ARGV[1] then return 0 end
+ redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',now)
+ if redis.call('ZCARD',KEYS[2])>0 then return 0 end
+ redis.call('SET',KEYS[3],ARGV[1])
+ redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]); return 1`
+	keys := []string{v.shardKey(shard, v3Maintenance), v.shardKey(shard, "writers"), v.shardKey(shard, "fence")}
+	ok, err := v.client.Eval(ctx, local, keys, token, v3MaintenanceTTL).Int()
+	if err != nil {
+		return err
+	}
+	if ok != 1 {
+		return ErrMaintenance
+	}
+	if err := v.fence(ctx, token); err != nil {
+		cleanup, cancel := context.WithTimeout(context.Background(), v3CleanupTimeout)
+		defer cancel()
+		const release = `if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`
+		_ = v.client.Eval(cleanup, release, []string{keys[0]}, token).Err()
+		return err
+	}
+	return nil
+}
+== pkg/acor/versioned_prune.go pruneShard
+func (v *VersionedCollection) pruneShard(ctx context.Context, token string, shard uint16, refs map[string]bool) (int, error) {
+	renew := func(ctx context.Context) error { return v.pruneShardFence(ctx, token, shard) }
+	if err := renew(ctx); err != nil {
+		return 0, err
+	}
+	key := func(suffix string) string { return v.shardKey(shard, suffix) }
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), v3CleanupTimeout)
+		defer cancel()
+		const release = `if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`
+		_ = v.client.Eval(cleanup, release, []string{key(v3Maintenance)}, token).Err()
+	}()
+	chunks, err := v.pruneCandidates(ctx, key, "chunks", "chunk:", refs)
+	if err != nil {
+		return 0, err
+	}
+	manifests, err := v.pruneCandidates(ctx, key, "manifests", "manifest:", refs)
+	if err != nil {
+		return 0, err
+	}
+	count, err := v.pruneDeleteAt(ctx, token, "chunks", "chunk:", chunks, key, renew)
+	if err != nil {
+		return count, err
+	}
+	_, err = v.pruneDeleteAt(ctx, token, "manifests", "manifest:", manifests, key, renew)
+	return count, err
+}
+== pkg/acor/versioned_prune.go pruneDelete
+func (v *VersionedCollection) pruneDelete(ctx context.Context, token, registry, prefix string, ids []string) (int, error) {
+	return v.pruneDeleteAt(ctx, token, registry, prefix, ids, v.key, func(ctx context.Context) error { return v.fence(ctx, token) })
+}
+== pkg/acor/versioned_prune.go pruneDeleteAt
+func (v *VersionedCollection) pruneDeleteAt(ctx context.Context, token, registry, prefix string, ids []string,
+	key func(string) string, renew func(context.Context) error) (int, error) {
+	const script = `
+ if redis.call('GET',KEYS[1])~=ARGV[1] then return -1 end
+ for i=3,#KEYS do redis.call('DEL',KEYS[i]); redis.call('ZREM',KEYS[2],ARGV[i-1]) end
+ return #KEYS-2`
+	count := 0
+	for len(ids) > 0 {
+		if err := renew(ctx); err != nil {
+			return count, err
+		}
+		n := min(v3PruneBatch, len(ids))
+		keys := []string{key(v3Maintenance), key(registry)}
+		args := []interface{}{token}
+		for _, id := range ids[:n] {
+			keys = append(keys, key(prefix+id))
+			args = append(args, id)
+		}
+		deleted, err := v.client.Eval(ctx, script, keys, args...).Int()
+		if err != nil {
+			return count, err
+		}
+		if deleted < 0 {
+			return count, ErrMaintenance
+		}
+		count += deleted
+		ids = ids[n:]
+	}
+	return count, nil
+}

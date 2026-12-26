@@ -19,9 +19,10 @@ From the repo root:
 
 ```bash
 R=.claude/skills/verify-v3-prune/scripts/run.sh
-$R            # about a minute: compare covered code with the sync commit, then check the model
+$R            # about a minute: compare covered code with model/covered.txt, then check the model
 $R sync       # only the comparison, instant
 $R variants   # remove one guard at a time; each must break the property
+$R accept     # record the covered code as the code the model describes
 ```
 
 TLC output goes to `tmp/verify-v3-prune/<config>.out` (git-ignored).
@@ -37,13 +38,15 @@ TLC output goes to `tmp/verify-v3-prune/<config>.out` (git-ignored).
 
 `$R sync` answers for the symbols below. It also lists other changed V3 files. The model cannot see a **new** script or function, so read those yourself: does it write or delete `active`, `gen:`, `chunk:`, `manifest:`, `writers`, `leases`, `maintenance` or `fence`? If it does, add it to the model and to this table.
 
-Sync commit: `3787bce910d5f5c589dfb54a086feb5528700529`
+`model/covered.txt` holds the text of these symbols that the model describes. Commit it with the code change, so a squash merge cannot separate them.
 
 | File | Symbol | In the model |
 |---|---|---|
 | `pkg/acor/versioned_snapshot.go` | `acquire` | `SnapshotAcquire`, `WriterAcquire` |
 | `pkg/acor/versioned_snapshot.go` | `renew` | an expired lease never returns: `*LeaseExpires` |
 | `pkg/acor/versioned_snapshot.go` | `close` | same effect as `*LeaseExpires` |
+| `pkg/acor/versioned_snapshot.go` | `release` | same effect as `*LeaseExpires` |
+| `pkg/acor/versioned_snapshot.go` | `releaseAbandoned` | same effect as `*LeaseExpires`; no operation uses these leases |
 | `pkg/acor/versioned_shards.go` | `mirrorWriter` | `MirrorRead`, `MirrorWrite` |
 | `pkg/acor/versioned_shards.go` | `loadManifest` | `ReadReferences` |
 | `pkg/acor/versioned_shards.go` | `loadShards` | `ReadReferences` |
@@ -53,6 +56,7 @@ Sync commit: `3787bce910d5f5c589dfb54a086feb5528700529`
 | `pkg/acor/versioned_write.go` | `prepareCommit` | order of `Stage`, `StageGeneration`, `Commit` |
 | `pkg/acor/versioned_write.go` | `v3NextManifest` | `Next1`, manifest staged last in `Stage` |
 | `pkg/acor/versioned_write.go` | `stageAll` | `MirrorRead`, `Stage` |
+| `pkg/acor/versioned_write.go` | `stageBatches` | order of `Stage`, `StageGeneration` |
 | `pkg/acor/versioned_write.go` | `stageBatch` | `Stage`, `StageGeneration` |
 | `pkg/acor/versioned_write.go` | `v3StageScript` | `Stage`, `StageGeneration` |
 | `pkg/acor/versioned_write.go` | `commit` | `Commit` |
@@ -77,7 +81,7 @@ Sync commit: `3787bce910d5f5c589dfb54a086feb5528700529`
 2. If the change cannot affect a guard, a step, or the order of steps (a rename, a comment, an error text), leave the model alone.
 3. Otherwise edit the action so that it does what the new code does. Do this even if you believe the change is safe. A dropped check in Lua is a dropped conjunct; two scripts that swap places are two actions that swap places. Never merge two scripts into one action.
 4. Run `$R`, then `$R variants`. If a config breaks, go to the next section.
-5. When the model describes the committed code and the results are as expected, set `Sync commit` to that commit. Never move it just to silence exit 3. For uncommitted work, exit 3 stays until the commit exists.
+5. When the model describes the code and the results are as expected, run `$R accept` and commit `model/covered.txt` with the change. Never run it just to silence exit 3.
 
 A change that removes a needed guard shows up as exit 3 first, and as `BREAKS` once you have done step 3.
 
