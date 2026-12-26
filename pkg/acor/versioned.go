@@ -481,14 +481,27 @@ func (v *VersionedCollection) WaitForVersion(ctx context.Context, version Versio
 	v.signal()
 	t := time.NewTicker(v3WaitPoll)
 	defer t.Stop()
+	var lost Version
 	for {
 		if err := v.check(ctx); err != nil {
 			return err
 		}
-		// An equal sequence can be another version: a failover may drop a commit, and
-		// the next one then reuses its number.
-		if e := v.current.Load(); e != nil && (e.version == version || e.sequence > sequence) {
-			return nil
+		if e := v.current.Load(); e != nil && e.version != lost {
+			if e.version == version {
+				return nil
+			}
+			// A higher sequence is a later commit only if Redis still knows it. A failover
+			// can drop commits, and the next ones then reuse their numbers.
+			if e.sequence > sequence {
+				n, err := v.client.Exists(ctx, v.key("committed:"+string(e.version))).Result()
+				if err != nil {
+					return err
+				}
+				if n == 1 {
+					return nil
+				}
+				lost = e.version
+			}
 		}
 		select {
 		case <-ctx.Done():
