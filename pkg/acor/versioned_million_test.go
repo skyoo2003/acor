@@ -113,7 +113,7 @@ func TestVersionedMillionSafety(t *testing.T) {
 	if _, err = v.Prune(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = v.manifest(ctx, r.Version); !errors.Is(err, redis.Nil) {
+	if _, err = v.manifest(ctx, r.Version); !errors.Is(err, ErrVersionedCorrupt) {
 		t.Fatal("unleased old generation retained", err)
 	}
 	if found, e := v.Contains(ctx, words[0]); e != nil || !found {

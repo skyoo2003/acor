@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -275,12 +276,19 @@ func testLostWrites(t *testing.T, args *AhoCorasickArgs, promote func(context.Co
 		t.Fatalf("%d replicas hold the first write: %v", n, waitErr)
 	}
 	replica := cutReplication(t, ctx, v3)
-	if err = add("lost"); err != nil {
-		t.Fatal(err)
+	for _, word := range []string{"lost", "lost-2", "lost-3"} {
+		if err = add(word); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !eventually(t, 10*time.Second, finds("kept", "lost")) {
 		t.Fatal("the cut-off master does not serve its own write")
 	}
+	// This instance keeps serving the lost writes until resume is called.
+	reader := openV3Integration(t, ctx, opts)
+	reader.refreshMu.Lock()
+	resume := sync.OnceFunc(reader.refreshMu.Unlock)
+	defer resume()
 	if err = promote(ctx, replica); err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +300,35 @@ func testLostWrites(t *testing.T, args *AhoCorasickArgs, promote func(context.Co
 	}
 	if !eventually(t, 10*time.Second, finds("after", "kept")) {
 		t.Fatal("an instance does not see the write to the new master")
+	}
+	testWaitAfterLostWrites(t, ctx, reader, v3.Status().ServingVersion, resume)
+}
+
+// reader serves the last of several lost writes until resume is called. The version
+// after has a lower sequence than that write.
+func testWaitAfterLostWrites(t *testing.T, ctx context.Context, reader *VersionedCollection, after Version, resume func()) {
+	t.Helper()
+	wait := func(timeout time.Duration) error {
+		waitCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return reader.WaitForVersion(waitCtx, after)
+	}
+	if !eventually(t, 10*time.Second, func() bool {
+		err := wait(500 * time.Millisecond)
+		if err == nil {
+			t.Fatal("WaitForVersion accepts an instance that serves lost writes")
+		}
+		return errors.Is(err, context.DeadlineExceeded)
+	}) {
+		t.Fatal("the instance cannot reach the new master")
+	}
+	resume()
+	if err := wait(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := reader.Find(ctx, "kept lost after")
+	if err != nil || len(got) != 2 || slices.Contains(got, "lost") {
+		t.Fatalf("Find after WaitForVersion = (%v, %v), want kept and after", got, err)
 	}
 }
 

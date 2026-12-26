@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'A `Preset` instance no longer misses a keyword that another process writes while the instance starts; it kept the old dictionary until the next write or reconnect.'
+time: 2026-12-27T12:00:00+09:00
+custom:
+  Issue: "313"
