@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'With `EnableCache`, a search that waits for another search to load the dictionary now stops at its own deadline and shares a failed load, so an unresponsive Redis no longer delays N concurrent searches by N timeouts.'
+time: 2026-12-26T13:01:00+09:00
+custom:
+  Issue: "307"
