@@ -2,4 +2,4 @@ kind: Fixed
 body: 'Clients can no longer create unlimited `acor_http_*` time series: requests that match no route use the path `{unmatched}`, and non-standard methods use `_OTHER`.'
 time: 2026-12-27T12:05:00+09:00
 custom:
-  Issue: "313"
+  Issue: "312"
