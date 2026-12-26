@@ -87,15 +87,39 @@ func (v *VersionedCollection) abandonLease(id string, err error) {
 	v.mu.Lock()
 	v.abandoned[id] = time.Now()
 	v.mu.Unlock()
+	v.signalCleanup()
+}
+
+func (v *VersionedCollection) signalCleanup() {
 	select {
 	case v.cleanup <- struct{}{}:
 	default:
 	}
 }
 
+// releaseUnreleased retries the leases that close could not release.
+func (v *VersionedCollection) releaseUnreleased(ctx context.Context) error {
+	v.mu.Lock()
+	leases := v.unreleased
+	v.unreleased = nil
+	v.mu.Unlock()
+	for i, l := range leases {
+		if err := l.release(ctx); err != nil {
+			v.mu.Lock()
+			v.unreleased = append(v.unreleased, leases[i:]...)
+			v.mu.Unlock()
+			return err
+		}
+	}
+	return nil
+}
+
 // releaseAbandoned removes the leases that Redis granted to abandoned requests. A
 // member ends in the request ID; the generation before it may be unknown here.
 func (v *VersionedCollection) releaseAbandoned(ctx context.Context) error {
+	if err := v.releaseUnreleased(ctx); err != nil {
+		return err
+	}
 	v.mu.Lock()
 	ids := make([]any, 0, len(v.abandoned))
 	for id, sent := range v.abandoned {
@@ -174,11 +198,25 @@ func (l *v3Lease) renew(ctx context.Context) {
 }
 
 // close releases the lease even when ctx has ended. A lease left in Redis blocks
-// Prune until it expires.
+// Prune until it expires, so the refresh loop retries a release that failed. That
+// also lets close return soon after the deadline of ctx when Redis does not answer.
 func (l *v3Lease) close(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), v3CleanupTimeout)
+	timeout := v3CleanupTimeout
+	if ctx.Err() != nil {
+		timeout = v3CleanupGrace
+	} else if deadline, ok := ctx.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline)+v3CleanupGrace)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	return l.release(ctx)
+	err := l.release(ctx)
+	if err != nil {
+		l.owner.mu.Lock()
+		l.owner.unreleased = append(l.owner.unreleased, l)
+		l.owner.mu.Unlock()
+		l.owner.signalCleanup()
+	}
+	return err
 }
 func (l *v3Lease) release(ctx context.Context) error {
 	l.closed.Store(true)

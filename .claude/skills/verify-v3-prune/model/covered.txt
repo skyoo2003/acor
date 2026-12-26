@@ -69,9 +69,22 @@ func (l *v3Lease) renew(ctx context.Context) {
 }
 == pkg/acor/versioned_snapshot.go close
 func (l *v3Lease) close(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), v3CleanupTimeout)
+	timeout := v3CleanupTimeout
+	if ctx.Err() != nil {
+		timeout = v3CleanupGrace
+	} else if deadline, ok := ctx.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline)+v3CleanupGrace)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	return l.release(ctx)
+	err := l.release(ctx)
+	if err != nil {
+		l.owner.mu.Lock()
+		l.owner.unreleased = append(l.owner.unreleased, l)
+		l.owner.mu.Unlock()
+		l.owner.signalCleanup()
+	}
+	return err
 }
 == pkg/acor/versioned_snapshot.go release
 func (l *v3Lease) release(ctx context.Context) error {
@@ -90,8 +103,27 @@ func (l *v3Lease) release(ctx context.Context) error {
 	}
 	return err
 }
+== pkg/acor/versioned_snapshot.go releaseUnreleased
+func (v *VersionedCollection) releaseUnreleased(ctx context.Context) error {
+	v.mu.Lock()
+	leases := v.unreleased
+	v.unreleased = nil
+	v.mu.Unlock()
+	for i, l := range leases {
+		if err := l.release(ctx); err != nil {
+			v.mu.Lock()
+			v.unreleased = append(v.unreleased, leases[i:]...)
+			v.mu.Unlock()
+			return err
+		}
+	}
+	return nil
+}
 == pkg/acor/versioned_snapshot.go releaseAbandoned
 func (v *VersionedCollection) releaseAbandoned(ctx context.Context) error {
+	if err := v.releaseUnreleased(ctx); err != nil {
+		return err
+	}
 	v.mu.Lock()
 	ids := make([]any, 0, len(v.abandoned))
 	for id, sent := range v.abandoned {

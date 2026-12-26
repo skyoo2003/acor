@@ -230,6 +230,11 @@ every minute by default. Lease checks fail explicitly after expiration, and rene
 resurrect an expired handle — so close snapshots promptly. A local search needs no lease
 once its engine is built.
 
+If writes to a sharded collection keep failing with `ErrLeaseExpired` right after a
+failover, Redis may have lost an increment of the maintenance counter, while a shard on
+another node kept it. No data is damaged. Run `Prune(ctx)` until writes succeed: each run
+raises the counter, even if it returns `ErrMaintenance`.
+
 `Prune(ctx)` retains the active generation, anything prepared or committed within 24
 hours, and anything protected by a valid reader lease. It deletes unreferenced chunks and
 unretained manifests in batches of at most 64, and collects abandoned preparation data.

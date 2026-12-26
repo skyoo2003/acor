@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'When Redis stops answering, a V3 write or snapshot returns within about 250 ms of its deadline instead of up to 5 seconds later, and its lease is released when Redis answers again instead of blocking `Prune` until it expires.'
+time: 2026-12-27T12:15:00+09:00
+custom:
+  Issue: "315"
