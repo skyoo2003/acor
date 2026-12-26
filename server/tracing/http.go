@@ -4,6 +4,7 @@ package tracing
 
 import (
 	"net/http"
+	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -23,12 +24,14 @@ func HTTPMiddleware(tracer *Tracer) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
+			// One invalid UTF-8 string makes the OTLP exporter drop the whole batch.
+			path := strings.ToValidUTF8(r.URL.Path, "\uFFFD")
 			ctx, span := tracer.Tracer.Start(
 				ctx,
-				"HTTP "+r.Method+" "+r.URL.Path,
+				"HTTP "+r.Method+" "+path,
 				trace.WithAttributes(
 					attribute.String("http.method", r.Method),
-					attribute.String("http.route", r.URL.Path),
+					attribute.String("http.route", path),
 				),
 			)
 			defer span.End()

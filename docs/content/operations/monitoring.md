@@ -271,5 +271,8 @@ groups:
           summary: "ACOR requests are failing"
 ```
 
-These series cover the HTTP handlers wrapped in `metrics.HTTPMiddleware`. For gRPC, use
+These series cover the HTTP handlers wrapped in `metrics.HTTPMiddleware`. Requests that
+match no route share the path `{unmatched}`, and non-standard methods share `_OTHER`. Put
+this middleware directly around the `http.ServeMux`, or every `404` and redirect counts as
+unmatched. For gRPC, use
 `grpc_server_handling_seconds` and `grpc_server_handled_total` in the same way.

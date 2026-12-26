@@ -71,8 +71,8 @@ func TestHTTPMiddlewareInvalidUTF8Path(t *testing.T) {
 		t.Errorf("span name %q is not valid UTF-8", spans[0].Name)
 	}
 	for _, attr := range spans[0].Attributes {
-		if !utf8.ValidString(attr.Value.Emit()) {
-			t.Errorf("attribute %s = %q is not valid UTF-8", attr.Key, attr.Value.Emit())
+		if !utf8.ValidString(attr.Value.String()) {
+			t.Errorf("attribute %s = %q is not valid UTF-8", attr.Key, attr.Value.String())
 		}
 	}
 }
