@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'The server `metrics.HTTPMiddleware` no longer panics on a path that is not valid UTF-8, such as `/%ff`, and `tracing.HTTPMiddleware` no longer loses all spans of the same batch.'
+time: 2026-12-27T12:05:00+09:00
+custom:
+  Issue: "312"
