@@ -104,12 +104,13 @@ from the retained engine. See
 ## Slow reads or high memory
 
 ```bash
-acor -name mycollection schema-version   # V1 is the usual answer to "why is Find slow"
+acor -name mycollection schema-version   # V1 cannot use EnableCache or a Preset
 acor -name mycollection info             # keyword and node counts
 redis-cli info memory
 ```
 
-- On V1, migrate to V2 — see [Schema V2](../../reference/schema-v2/).
+- On V1, [migrate to V2](../../reference/schema-v2/) first, because `EnableCache` and `Preset`
+  need it.
 - On V2, a read-heavy workload wants `EnableCache` or a `Preset`; the schema alone does
   not make reads fast ([benchmarks](../../reference/benchmarks/#what-the-numbers-mean)).
 - For large texts, use [parallel matching](../../guides/parallel-matching/).

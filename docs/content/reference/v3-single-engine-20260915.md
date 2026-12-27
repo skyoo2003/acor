@@ -5,6 +5,9 @@ description: "Redis measurements for the V3 single-engine path at up to one mill
 
 # V3 single-engine benchmark — 2026-09-15
 
+> **Archived.** These figures predate `v1.7.0`. `v1.8.1` cut peak memory while updating a
+> million-keyword V3 dictionary by 42 to 59%, so do not use them to size a current deployment.
+
 This report measures the V3 single-engine path after removing the experimental
 two-automaton overlay. It ran against Redis at `127.0.0.1:6379` using commit
 `212179f`, with three fresh Go processes per size and distribution.

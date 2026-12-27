@@ -89,7 +89,7 @@ The structs ACOR *returns* run the other way. `AhoCorasickInfo`, `MigrationResul
 `BatchResult`, and `CacheStats` are built by ACOR and read by you, so a new field cannot
 break a reader — and they do gain fields inside `v1`. The condition is only that you not
 construct or whole-value compare one: assert on the fields you care about, and a later
-release adding a sixth counter stays invisible.
+release adding another counter stays invisible.
 
 Their JSON field names are covered too. `api/v1.txt` records struct tags, so renaming
 `json:"status"` is a breaking change even though it moves no Go signature. That applies to

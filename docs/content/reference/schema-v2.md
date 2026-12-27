@@ -49,6 +49,9 @@ named on the [benchmarks page](../benchmarks/).
 | `Add()` time | baseline | ~14x faster |
 | `Find()` time, no cache | baseline | ~1.4x faster at 1000 keywords |
 
+V1 `Add()` figures come from the old write code, which only the tests still contain. V1 has
+been read-only since `v1.5.0`.
+
 **V2's main win is writes.** Both schemas read only the keyword list, in one round trip, so
 uncached reads are close. The large read speedups belong to `EnableCache` and
 the preset engines, not to the schema.

@@ -165,7 +165,7 @@ cover:
 
 | Target | What it gates |
 | ------------- | ------------------------------------------------------------- |
-| `docs-verify` | Compiles the Go blocks in `README.md` and `docs/content/**` that opt in with a `<!-- doccheck -->` or `<!-- doccheck:server -->` marker — 25 of the 93 Go fences today. An unmarked block is never compiled, so add the marker when you add an example that should not be allowed to rot |
+| `docs-verify` | Compiles the Go blocks in `README.md` and `docs/content/**` that opt in with a `<!-- doccheck -->` or `<!-- doccheck:server -->` marker — 26 of the 47 Go fences today. An unmarked block is never compiled, so add the marker when you add an example that should not be allowed to rot |
 | `api-check` | Rewrites `api/v1.txt` and fails on the diff, so an unrecorded change to the public API cannot merge. See [`api/README.md`](api/README.md) |
 | `tidy-check` | Runs `go mod tidy` across all three modules and fails on the diff. Not part of `all` — it runs as a pre-commit hook |
 

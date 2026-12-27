@@ -199,7 +199,7 @@ type ParallelOptions struct {
 
 const (
     ChunkBoundaryWord     ChunkBoundary = iota // Split at whitespace (default)
-    ChunkBoundarySentence                      // Split at . ! ?
+    ChunkBoundarySentence                      // Split at . ! ? followed by whitespace
     ChunkBoundaryLine                          // Split at newlines
 )
 ```
@@ -260,7 +260,7 @@ batches, a failure returns an error after the batch is rolled back. An entry in
 `result.Skipped` is not an error: it represents a duplicate add or an absent
 remove.
 
-`*OperationError` adds the failed operation, keyword, and schema to an underlying error.
+`*OperationError` adds the failed operation and the schema to an underlying error.
 The sentinel errors and their fixes are listed in
 [Troubleshooting](../../operations/troubleshooting/).
 

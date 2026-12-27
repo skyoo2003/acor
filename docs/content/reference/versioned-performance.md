@@ -8,10 +8,10 @@ description: "Reproducible million-keyword measurements on Redis and Valkey."
 ## Sharded layout qualification
 
 The sharded V3 release adds a reproducible measurement schema and regression gate.
-It does not yet have a controlled 1M/10M/upper-bound performance report or a live
-multi-node Cluster failure campaign. Functional tests validate legacy compatibility,
+It does not yet have a controlled 1M/10M/upper-bound performance report. CI tests
+[resharding, slot moves, and failover](../versioned/#storage-layout) on a six-node Cluster. Functional tests validate legacy compatibility,
 generation installation, snapshot-safe layout transitions, and single-tag scripts;
-they do not establish deployment latency, memory, or failover limits. No speedup or
+they do not establish deployment latency or memory limits. No speedup or
 maximum dictionary size is claimed.
 
 Use a disposable Redis/Valkey endpoint and a fresh result directory for each matrix.

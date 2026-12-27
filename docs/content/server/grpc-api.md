@@ -129,7 +129,7 @@ before setting a probe interval:
   context cancellation either, so shutdown stops marking the server `NOT_SERVING`. Give
   every checker its own deadline — [Running a Server](../running/) uses 2 seconds.
 - **A nil `Health` field means no health service at all**, so a probe fails with
-  `UNIMPLEMENTED`, not `SERVING` (`server/grpc.go:77`). For a service that always answers
+  `UNIMPLEMENTED`, not `SERVING` (see `NewGRPCServerWithObservability`). For a service that always answers
   `SERVING`, pass an empty `health.NewChecker()`; the nil-*checker*-means-`SERVING` rule
   lives inside `RegisterGRPCHealthServer` and is reachable only by calling that yourself.
 - **The `ctx` passed to `NewGRPCServerWithObservability` bounds the poller.** Cancelling it

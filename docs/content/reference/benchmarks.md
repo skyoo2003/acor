@@ -29,6 +29,9 @@ Enforced by `TestRTT*` in `pkg/acor/rtt_claims_test.go`; a change fails CI.
 | `Add()`, 5-character keyword | 53 | 2 |
 | `Add()`, 26-character keyword | 507 | 2 |
 
+V1 `Add()` figures come from the old write code, which only the tests still contain. V1 has
+been read-only since `v1.5.0`.
+
 Both schemas read in one round trip: V1 issues one `SMEMBERS`, V2 one `HGET` of
 its keyword list. V1's cost is on **writes**, where it walks the trie node by node — so
 it grows with the length of the keyword being added, not with the dictionary.
@@ -102,6 +105,8 @@ iterations. Every later read costs about what a preset read does.
 |---|---|---|
 | V1 | 4,956,892 | baseline |
 | V2 | 353,149 | **~14x faster** |
+
+The V1 row is historical: `Add` on V1 now returns `ErrV1ReadOnly`.
 
 ### Bulk load, `AddMany`
 
