@@ -1,8 +1,8 @@
 {{ define "main" }}
-{{ $redis := site.Data.v3delta.redis }}
-{{ $valkey := site.Data.v3delta.valkey }}
-{{ $v3 := site.Data.benchmarks.v3 }}
-{{ $r2r3 := site.Data.benchmarks.r2r3 }}
+{{ $redis := hugo.Data.v3delta.redis }}
+{{ $valkey := hugo.Data.v3delta.valkey }}
+{{ $v3 := hugo.Data.benchmarks.v3 }}
+{{ $r2r3 := hugo.Data.benchmarks.r2r3 }}
 {{ if not (and $redis $valkey) }}{{ errorf "V3 delta dashboard requires both final benchmark JSON files" }}{{ end }}
 {{ if not (and $v3 $r2r3) }}{{ errorf "V3 delta dashboard requires archived V3 and R2/R3 benchmark JSON files" }}{{ end }}
 {{ $servers := slice (dict "name" "Redis" "data" $redis) (dict "name" "Valkey" "data" $valkey) }}
