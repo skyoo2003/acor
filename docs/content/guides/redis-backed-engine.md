@@ -10,7 +10,7 @@ its own automaton. This page covers how that stays consistent. Which preset to p
 [Preset-Optimized Engine](../preset-engine/).
 
 > **Redis or Valkey.** ACOR connects over RESP via
-> [go-redis v9](https://github.com/redis/go-redis), so Redis 3.0+ or Valkey 7.2+ works in
+> [go-redis v9](https://github.com/redis/go-redis), so Redis 4.0+ or Valkey 7.2+ works in
 > Standalone, Sentinel, Cluster, and Ring topologies. Cross-instance invalidation uses
 > server Pub/Sub, which behaves identically on both. CI covers both.
 
