@@ -23,11 +23,21 @@ Verify it with the [Quick Start](../quick-start/) program.
 
 ## CLI
 
-```bash
-go install github.com/skyoo2003/acor/cmd/acor@latest
+Pick one way to install the `acor` command:
 
+```bash
+brew install skyoo2003/tap/acor                        # Homebrew cask
+go install github.com/skyoo2003/acor/cmd/acor@latest   # from source
+docker run --rm ghcr.io/skyoo2003/acor:latest-alpine version
+```
+
+The [releases page](https://github.com/skyoo2003/acor/releases/latest) has archives for macOS,
+Linux, and Windows, with a `CHECKSUMS` file. The image also has a tag for each version, such as
+`v1.10.1-alpine`. It contains the CLI, not the [server](../../server/).
+
+```bash
 acor --help     # command list and every flag's default
-acor version    # needs no Redis; prints `dev` for a locally built binary
+acor version    # needs no Redis; prints `dev` for a binary built with `go install`
 ```
 
 What the commands do — option ordering, batch modes, matching shapes, parallel chunking,

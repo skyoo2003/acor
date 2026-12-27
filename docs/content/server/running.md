@@ -115,7 +115,8 @@ func main() {
 		// indefinitely. The 1 MiB cap bounds size, not duration.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		// WriteTimeout starts after the headers, so it includes reading the body.
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -141,7 +142,9 @@ func main() {
 ### Why the mux is built by hand
 
 `server.NewHTTPServer(addr, service)` is a one-liner that does most of this, and it is the
-right choice if you do not need readiness checks. What it cannot give you is `/readyz`:
+right choice if you do not need readiness checks. It allows 5 seconds for the headers, 15
+seconds for the whole request, and 30 seconds after the headers for the response. Set
+`WriteTimeout` on the returned server if slow clients need longer. What it cannot give you is `/readyz`:
 `NewHTTPHandler` builds its own private `ServeMux` internally, so there is nothing for you
 to register on.
 

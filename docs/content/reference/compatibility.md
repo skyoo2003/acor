@@ -202,6 +202,17 @@ from Redis read as an empty dictionary, and the next `Add` replaced it. Both now
 `ErrCollectionMissing`. If you delete or expire the keys on purpose, call `Flush` instead, or
 call `Create` again before using the collection.
 
+Later releases changed these errors:
+
+- `v1.9.0`: a `CaseSensitive` V2 collection rejects a keyword that is not valid UTF-8 with
+  `ErrInvalidKeyword`.
+- `v1.10.1`: V3 returns `ErrVersionedCorrupt` instead of `redis.Nil` when a stored chunk or
+  generation record is missing. If you check `redis.Nil` to detect missing data, check
+  `ErrVersionedCorrupt` instead. `ResolveOperation` still returns `redis.Nil` for a missing
+  receipt.
+- `v1.10.1`: after `RollbackToV1`, `Add` on an instance still open as V2 returns
+  `ErrV1ReadOnly`.
+
 ## `v2`
 
 A `v2` would ship as `github.com/skyoo2003/acor/v2`, imported as

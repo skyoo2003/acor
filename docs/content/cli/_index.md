@@ -17,8 +17,11 @@ that live in Redis.
 > [Compatibility](../reference/compatibility/#what-is-covered).
 
 ```bash
-go install github.com/skyoo2003/acor/cmd/acor@latest
+brew install skyoo2003/tap/acor
 ```
+
+Other ways to install it, including a container image, are in
+[Installation](../getting-started/installation/#cli).
 
 ## The commands
 

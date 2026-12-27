@@ -104,6 +104,7 @@ input", not as a position list.
 | Request body | 1 MiB | Every `POST` route |
 | Keyword length | 1,024 bytes | `/v1/add`. V2 stores every prefix of a keyword, so a write costs the square of its length |
 | Matches per search | 100,000 | `/v1/find`, `/v1/find-index`, `/v1/versioned/find`. Also the highest `max_matches` and `max_candidates` that `scan` accepts; larger values are lowered to it |
+| `mask` and `replace-text` | 1,000 matches, 100,000 candidates, 4 MiB of output | `/v1/versioned/mask`, `/v1/versioned/replace-text`. Larger values in the request are lowered to these |
 | Matched text per response | 16 MiB | `/v1/find`, `/v1/versioned/find`, `/v1/versioned/scan` |
 
 A search over a limit fails with `400` instead of returning part of the matches. Split the

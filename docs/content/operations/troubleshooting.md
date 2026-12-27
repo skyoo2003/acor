@@ -22,6 +22,38 @@ weight: 3
 | `ErrAlreadyV2` from `migrate`, naming leftover keywords | V2 keywords and V1 keywords are stored side by side | They are not merged. Re-add the V1 keywords you need; `redis-cli smembers '{mycollection}:keyword'` lists them |
 | `ErrSuggestRequiresRedis` | `Suggest` in `Preset` mode | Suggest needs the Redis path; use a non-preset instance for it |
 
+### Invalid arguments
+
+| Error | Cause |
+| ----- | ----- |
+| `ErrNilArgs` | `Create` got `nil` arguments |
+| `ErrInvalidName` | The collection name contains `:` |
+| `ErrRedisAddrs` | `Addrs` has only blank entries |
+| `ErrRedisSentinelAddrs` | `MasterName` is set without `Addrs` |
+| `ErrRedisRingAddrs` | `RingAddrs` has no usable address |
+| `ErrPresetRequiresRedis` | `Preset` is set without a Redis address |
+
+### Migration
+
+| Error | Cause | Fix |
+| ----- | ----- | --- |
+| `ErrMigrationRequiresRedis` | The instance has a `Preset` | Migrate with an instance created without one |
+| `ErrMigrationInProg` | Another migration holds the lock, or this one outlived its five-minute lock | Wait for the other migration, then retry. This one changed nothing |
+| `ErrNoDataToMigrate` | The collection has no V1 data | Check the collection name |
+
+### V3 dictionaries
+
+| Error | Cause | Fix |
+| ----- | ----- | --- |
+| `ErrCasePolicy` | `CaseSensitive` differs from the stored setting | Open with the setting used at creation |
+| `ErrInvalidVersion` | A `Version` is malformed or belongs to another collection | Take the version from a snapshot of this collection |
+| `ErrConcurrencyConflict` | Another writer committed first | Read the new version and apply the change again |
+| `ErrCommitUnknown` | The reply to a commit was lost | Call `ResolveOperation`. See [ambiguous commits](../../reference/versioned/#ambiguous-commits) |
+| `ErrLeaseExpired` | A snapshot or writer lost its lease | Take a new snapshot. After a failover, see [leases and pruning](../../reference/versioned/#leases-and-pruning) |
+| `ErrMaintenance` | `Prune` is running, or a writer lease blocks it | Retry later |
+| `ErrVersionedCorrupt` | Stored data is missing or fails validation | Restore the data from a backup |
+| `ErrVersionedClosed` | The collection or snapshot is closed | Open a new one |
+
 ## Redis connection
 
 | Message | Check |

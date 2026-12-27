@@ -60,6 +60,23 @@ Every I/O method takes a context. `Status`, `Snapshot.Version`, and `Snapshot.Co
 local state only. `Close` on the collection stops its background work; `Close(ctx)` on a
 snapshot releases its lease. A failed initial load fails the open.
 
+### Options
+
+`Redis` supplies the connection fields and `Name`. The other `VersionedOptions` fields are
+optional, and negative durations and counts are invalid:
+
+| Field | Default | Meaning |
+| ----- | ------- | ------- |
+| `CaseSensitive` | `false` | Stored at creation; every later open must match it |
+| `Preset` | `PresetMemoryEfficient` | Local search engine |
+| `ShardCount` | 1 | Power of two up to 256, for new collections only |
+| `ShardConcurrency` | The smaller of `GOMAXPROCS` and the shard count | Shards downloaded, built, or searched at once |
+| `PollInterval` | 30 s | How often to check Redis for a new version |
+| `RefreshDebounce` | 20 ms | Window that merges a burst of updates into one build |
+| `LeaseDuration` | 5 min | Lifetime of a snapshot or writer lease; must be longer than `LeaseRefresh` |
+| `LeaseRefresh` | 1 min | How often a lease is renewed |
+| `DeltaSearch` | `false` | No effect; kept for source compatibility |
+
 ## Reading
 
 `Snapshot.List(ctx, cursor, limit)` pages through keywords, ordered by bucket number then
@@ -108,7 +125,7 @@ records those measurements.
 | Discovery | Polling every 30 s by default, accelerated by Pub/Sub |
 | Coalescing | A fixed 20 ms debounce window (`RefreshDebounce`) merges bursts; incoming events do not extend it |
 | In-flight build | Finishes, then the worker loads the newest observed target |
-| Failure | The old serving engine is preserved |
+| Failure | The old serving engine is preserved. The worker retries after 250 ms, then doubles the delay up to `PollInterval` |
 
 ## Storage layout
 

@@ -21,6 +21,7 @@ V1 spreads one collection across many keys: three fixed keys, plus at least two 
 | `{name}:suffix` | Trie suffix links |
 | `{name}:output:{state}` | Output keywords per state |
 | `{name}:node:{keyword}` | Node metadata |
+| `{name}:rolledback` | Marks a rollback until the next migration or `Flush`. Do not delete it: it stops instances still open as V2 from writing |
 
 `Find()` costs one round trip, or two when `Create` detected the schema by itself. `Add()` cost O(M×3-10) for a
 keyword of length M — no longer reachable, and recorded only to explain what migration is
