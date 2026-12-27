@@ -1,5 +1,6 @@
 ---
 title: "Server"
+description: "Serve a collection over HTTP or gRPC."
 weight: 5
 ---
 

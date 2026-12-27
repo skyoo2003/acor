@@ -1,5 +1,6 @@
 ---
 title: "Guides"
+description: "Batch, parallel, and preset-optimized engines."
 weight: 2
 ---
 
