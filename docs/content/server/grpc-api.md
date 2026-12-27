@@ -58,7 +58,8 @@ examples](../http-api/).
 Legacy RPCs return `InvalidArgument` when a request exceeds a
 [limit](../http-api/#limits), and `Internal` for every other error. V3 maps invalid input and limits to
 `InvalidArgument`, expected-version conflicts to `Aborted`, missing operation receipts to
-`NotFound`, and maintenance or a closed collection to `Unavailable`. An ambiguous V3 commit
+`NotFound`, maintenance or a closed collection to `Unavailable`, an exceeded deadline to
+`DeadlineExceeded`, and cancellation to `Canceled`. An ambiguous V3 commit
 returns a normal `VersionedWriteResponse` with `outcome == "unknown"` and an operation ID;
 recover it with `ResolveOperation` rather than retrying the write.
 

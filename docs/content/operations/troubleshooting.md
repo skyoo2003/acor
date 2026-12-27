@@ -9,9 +9,9 @@ weight: 3
 
 | Error | Cause | Fix |
 | ----- | ----- | --- |
-| `ErrRedisConflictingTopology` | More than one topology configured at once | Use exactly one of `Addr`, `Addrs` (+`MasterName` for Sentinel), or `RingAddrs` — see [Redis topologies](../../getting-started/quick-start/#redis-topologies) |
+| `ErrRedisConflictingTopology` | More than one topology configured at once | Use exactly one of `Addr`, `Addrs` (+`MasterName` for Sentinel), or `RingAddrs`. `Addr` next to `RingAddrs` is ignored without an error. See [Redis topologies](../../getting-started/quick-start/#redis-topologies) |
 | `ErrRedisClusterDB` | Non-zero `DB` together with `Addrs` | Cluster has no database selection; drop `DB`, or use `Addr` for a single standalone server |
-| `ErrEmptyKeyword` | Empty string passed to `Add` | Trim and reject before calling |
+| `ErrEmptyKeyword` | Blank keyword in `AddMany`, `RemoveMany`, or a V3 write | Trim and reject before calling. A V2 `Add` or `Remove` of a blank keyword returns `(0, nil)` instead |
 | `ErrInvalidKeyword` | Keyword with invalid UTF-8 on a `CaseSensitive` collection | Convert the text to UTF-8 before calling |
 | `ErrCollectionMissing` | The V2 keys are gone from Redis: evicted, expired, or deleted | Restore the data, or call `Flush` to start empty. See [eviction](../deployment/#do-not-let-redis-evict-a-dictionary) |
 | `ErrInvalidChunkSize` | Non-positive `ParallelOptions.ChunkSize` | `ChunkSize` is required and must be > 0 |

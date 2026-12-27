@@ -123,7 +123,7 @@ Use the narrowest operation that matches the input and result you need:
 | Scan an `io.Reader` | `FindStreamContext` | Incremental overlapping matches; callback `false` stops |
 | Scan several bounded strings | `FindManyContext` | One loaded engine and results keyed by input text |
 | Scan one large string concurrently | `FindParallelContext` / `FindIndexParallelContext` | Required positive `ChunkSize`; use `AutoOverlap` for boundary safety |
-| Process bounded text with rewrite or work limits | `Scan`, `MaskText`, `ReplaceText` | V3/versioned text-processing APIs with explicit options |
+| Process bounded text with rewrite or work limits | `Scan`, `MaskText`, `ReplaceText` | [Bounded APIs](../text-processing/) with explicit options |
 
 The non-context methods remain useful for callers that do not need per-operation
 cancellation. Use the `*Context` form when the call may contact Redis or needs a
@@ -279,7 +279,7 @@ type AhoCorasickInfo struct {
 ```go
 type CacheStats struct {
     PresetReloadFailures uint64        // Failed shared reload jobs, once per job (Preset only; cancellation excluded)
-    PresetPollFailures   uint64        // Failed version polls (Preset with polling enabled only)
+    PresetPollFailures   uint64        // Failed version polls (Preset or EnableCache, with polling enabled)
     Hits                 uint64        // Reads served without rebuilding the automaton
     Misses               uint64        // Reads that waited for a rebuild
     Rebuilds             uint64        // Automaton builds (starts at 1 in Preset mode)
@@ -306,8 +306,9 @@ const (
 
 ## Context variants
 
-Every method that may touch Redis has a `*Context` twin taking an explicit
-`context.Context`: `AddContext`, `RemoveContext`, `FindContext`, `FindIndexContext`,
+Most methods that may touch Redis have a `*Context` twin taking an explicit
+`context.Context`. `MigrateV1ToV2`, `RollbackToV1`, and `FindMatchesAppend` have none. The
+twins are `AddContext`, `RemoveContext`, `FindContext`, `FindIndexContext`,
 `FindSetContext`, `FindMatchesContext`, `ContainsContext`, `FindStreamContext`,
 `FlushContext`, `InfoContext`, `SuggestContext`, `SuggestIndexContext`,
 `AddManyContext`, `RemoveManyContext`, `FindManyContext`, `FindParallelContext`, and

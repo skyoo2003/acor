@@ -112,9 +112,8 @@ snapshot/audit, and documentation compilation pass. Legacy Find/Add fuzz targets
 
 ## Reproduce
 
-Run the unchanged `scripts/benchmark-v3.sh` against each disposable endpoint with
-`ACOR_V3_SCALE_REPEATS=2` and separate output directories; the exact environment and
-dictionary distributions are in the
-[R1 reproduction instructions](../versioned-performance/#reproduce). The R2/R3 defaults
+Run `scripts/benchmark-v3.sh` against each disposable endpoint with the variables from the
+[R1 reproduction instructions](../versioned-performance/#reproduce), and use a separate
+output directory for each endpoint. The R2/R3 defaults
 select the new engine and refresh behavior automatically, and existing V1/V2 public
 contracts remain covered by the regression suite.

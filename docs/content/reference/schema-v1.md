@@ -12,7 +12,7 @@ weight: 3
 > and `EnableCache` both require V2. The read path stays for the whole `v1` line and is
 > removed no earlier than `v2`.
 
-V1 spreads one collection across many keys — roughly 5 per 100 keywords.
+V1 spreads one collection across many keys: three fixed keys, plus at least two per keyword.
 
 | Key pattern | Purpose |
 |-------------|---------|
@@ -22,7 +22,7 @@ V1 spreads one collection across many keys — roughly 5 per 100 keywords.
 | `{name}:output:{state}` | Output keywords per state |
 | `{name}:node:{keyword}` | Node metadata |
 
-`Find()` costs O(N×3-5) round trips for N visited states. `Add()` cost O(M×3-10) for a
+`Find()` costs one round trip, or two when `Create` detected the schema by itself. `Add()` cost O(M×3-10) for a
 keyword of length M — no longer reachable, and recorded only to explain what migration is
 worth. Compare against [Schema V2](../schema-v2/#against-v1).
 

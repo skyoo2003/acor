@@ -93,7 +93,7 @@ release adding a sixth counter stays invisible.
 
 Their JSON field names are covered too. `api/v1.txt` records struct tags, so renaming
 `json:"status"` is a breaking change even though it moves no Go signature. That applies to
-marshaling a returned struct yourself; the `acor` command's own `--json` output is a CLI
+marshaling a returned struct yourself; the `acor` command's own JSON output is a CLI
 detail and stays uncovered.
 
 ### Do not expect the exported interface to grow

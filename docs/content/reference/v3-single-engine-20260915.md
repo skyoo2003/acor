@@ -43,6 +43,8 @@ The raw machine-readable result is
 ```sh
 ACOR_V3_SCALE_ADDR=127.0.0.1:6379 \
 ACOR_V3_SCALE_OUTPUT=/tmp/acor-v3-20260915-redis \
+ACOR_V3_SCALE_COUNTS='10000 100000 1000000' \
+ACOR_V3_SCALE_PROFILES=1 \
 ACOR_V3_SCALE_REPEATS=3 \
   make bench-v3
 ```

@@ -43,7 +43,7 @@ named on the [benchmarks page](../benchmarks/).
 
 | Metric | V1 | V2 |
 |--------|----|----|
-| Keys per 100K keywords | ~500K | 2 |
+| Keys per 100K keywords | At least 200K | At most 3 |
 | `Find()` round trips | 1 | 1 |
 | `Add()` round trips | Grows with keyword length: 53 at 5 chars, 507 at 26 | 2 |
 | `Add()` time | baseline | ~14x faster |
