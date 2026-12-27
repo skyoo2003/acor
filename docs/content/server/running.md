@@ -71,7 +71,8 @@ import (
 
 // redisChecker reports whether the collection can still reach Redis.
 //
-// Info() is the only exported call that proves the Redis path works, and it is
+// Info() reads Redis only without a Preset. With a Preset it reports the local
+// engine and succeeds while Redis is down, so ping Redis instead. It is also
 // not free: on V2 it HGETALLs the trie hash and unmarshals the whole keyword and
 // prefix arrays just to count them. See "Readiness costs what Info() costs".
 //
@@ -260,8 +261,12 @@ Prometheus metrics registered here are *collected* but not *exposed*: gRPC has n
 
 ## Readiness costs what `Info()` costs
 
-`Info()` is the only exported call that touches Redis and returns quickly *on a small
-collection*, which is why it is the readiness check here. It is not a ping: on V2 it runs
+**Do not use `Info()` for readiness with a `Preset`.** It then reports the local engine
+without contacting Redis, so `/readyz` stays `200` during a Redis outage. Use a direct
+`redis.Client.Ping` instead.
+
+Without a `Preset`, `Info()` reads Redis and returns quickly *on a small collection*, which
+is why it is the readiness check here. It is not a ping: on V2 it runs
 `HGETALL` against the trie hash and unmarshals the complete keyword and prefix arrays to
 return their two lengths, so cost and allocations scale with the whole dictionary.
 

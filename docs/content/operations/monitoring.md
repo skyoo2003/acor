@@ -68,7 +68,8 @@ line. ACOR depends on no metrics library on purpose.
   round trip was skipped.
 
 Not here: match counts, keyword counts, Redis latency. Keyword and node counts come from
-`Info()`, which does read Redis.
+`Info()`. It reads Redis, except with a `Preset`, where it reports the local engine and so
+cannot detect a Redis outage.
 
 ### Preset refresh failures
 

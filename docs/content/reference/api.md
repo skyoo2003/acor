@@ -261,7 +261,8 @@ remove.
 
 ## Statistics
 
-`Info()` reads Redis; `CacheStats()` does not, so it is cheap to scrape on a timer.
+`Info()` reads Redis, except with a `Preset`, where it reports the local engine and succeeds
+even when Redis is down. `CacheStats()` never reads Redis, so it is cheap to scrape on a timer.
 
 <!-- AUTO-GENERATED:types:start -->
 ```go
