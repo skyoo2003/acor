@@ -38,9 +38,8 @@ The preset is fixed at creation. `Info()` reports the resulting `Keywords`, `Nod
 **Start with `PresetBalanced`.** Move to `PresetSpeed` when latency is the constraint and
 memory is not; to `PresetMemoryEfficient` when it is the other way round.
 
-`PresetSpeed` measured fastest on every query shape on the
-[benchmarks page](../../reference/benchmarks/), and `PresetBalanced` gives up some of that
-for a much smaller transition table. Measure your own corpus before choosing by name.
+The [benchmarks page](../../reference/benchmarks/) measures only `PresetBalanced`. Measure
+your own corpus before choosing by name.
 
 ## Refresh behavior
 

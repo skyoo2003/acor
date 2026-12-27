@@ -68,14 +68,17 @@ line. ACOR depends on no metrics library on purpose.
   round trip was skipped.
 
 Not here: match counts, keyword counts, Redis latency. Keyword and node counts come from
-`Info()`, which does read Redis.
+`Info()`. It reads Redis, except with a `Preset`, where it reports the local engine and so
+cannot detect a Redis outage.
 
 ### Preset refresh failures
 
 Track increases in `PresetReloadFailures` and `PresetPollFailures` alongside search errors.
 A shared failed reload increments the first counter once even when many requests receive
 the error; a failed version poll increments the second and retries on its next tick.
-Cancellation is excluded from both, and both stay zero outside `Preset` mode.
+Cancellation is excluded from both. `PresetReloadFailures` stays zero outside `Preset` mode.
+Despite its name, `PresetPollFailures` also counts polls with `EnableCache`, and stays zero
+while polling is disabled.
 
 A failed reload keeps the previous engine but **returns an error to the search** rather
 than serving that engine as a fallback. Each waiting request answers its own cancellation

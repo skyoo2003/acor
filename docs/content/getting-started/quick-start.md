@@ -58,7 +58,8 @@ the full constructor and lifecycle contract.
 ## Redis topologies
 
 Pick exactly one set of connection fields — mixing them returns
-`ErrRedisConflictingTopology`.
+`ErrRedisConflictingTopology`. The exception is `Addr` next to `RingAddrs`, where `Addr` is
+ignored without an error.
 
 ```go
 // Standalone

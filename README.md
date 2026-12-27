@@ -31,7 +31,7 @@ highlighting, real-time text classification.
 
 ## Install
 
-Requires Go 1.26+ and Redis 3.0+ or Valkey 7.2+.
+Requires Go 1.26+ and Redis 4.0+ or Valkey 7.2+. V3 dictionaries need Redis 5.0+.
 
 ```sh
 go get github.com/skyoo2003/acor/pkg/acor@latest

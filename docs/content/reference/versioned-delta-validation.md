@@ -26,6 +26,8 @@ For current V3 measurements, run the single-engine scale benchmark:
 ```sh
 ACOR_V3_SCALE_ADDR=127.0.0.1:6379 \
 ACOR_V3_SCALE_OUTPUT=/tmp/acor-v3-scale \
+ACOR_V3_SCALE_COUNTS='10000 100000 1000000' \
+ACOR_V3_SCALE_PROFILES=1 \
 ACOR_V3_SCALE_REPEATS=2 \
   make bench-v3
 ```

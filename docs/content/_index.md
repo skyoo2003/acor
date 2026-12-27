@@ -22,7 +22,8 @@ topologies:
 
 ## Getting Started
 
-ACOR requires Go 1.26 or newer and Redis 3.0 or newer, or Valkey 7.2 or newer.
+ACOR requires Go 1.26 or newer and Redis 4.0 or newer, or Valkey 7.2 or newer.
+[Versioned dictionaries (V3)](reference/versioned/) need Redis 5.0 or newer.
 
 ```sh
 go get github.com/skyoo2003/acor/pkg/acor@latest

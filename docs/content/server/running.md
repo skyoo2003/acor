@@ -71,7 +71,8 @@ import (
 
 // redisChecker reports whether the collection can still reach Redis.
 //
-// Info() is the only exported call that proves the Redis path works, and it is
+// Info() reads Redis only without a Preset. With a Preset it reports the local
+// engine and succeeds while Redis is down, so ping Redis instead. It is also
 // not free: on V2 it HGETALLs the trie hash and unmarshals the whole keyword and
 // prefix arrays just to count them. See "Readiness costs what Info() costs".
 //
@@ -114,7 +115,8 @@ func main() {
 		// indefinitely. The 1 MiB cap bounds size, not duration.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		// WriteTimeout starts after the headers, so it includes reading the body.
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -140,7 +142,9 @@ func main() {
 ### Why the mux is built by hand
 
 `server.NewHTTPServer(addr, service)` is a one-liner that does most of this, and it is the
-right choice if you do not need readiness checks. What it cannot give you is `/readyz`:
+right choice if you do not need readiness checks. It allows 5 seconds for the headers, 15
+seconds for the whole request, and 30 seconds after the headers for the response. Set
+`WriteTimeout` on the returned server if slow clients need longer. What it cannot give you is `/readyz`:
 `NewHTTPHandler` builds its own private `ServeMux` internally, so there is nothing for you
 to register on.
 
@@ -260,8 +264,12 @@ Prometheus metrics registered here are *collected* but not *exposed*: gRPC has n
 
 ## Readiness costs what `Info()` costs
 
-`Info()` is the only exported call that touches Redis and returns quickly *on a small
-collection*, which is why it is the readiness check here. It is not a ping: on V2 it runs
+**Do not use `Info()` for readiness with a `Preset`.** It then reports the local engine
+without contacting Redis, so `/readyz` stays `200` during a Redis outage. Use a direct
+`redis.Client.Ping` instead.
+
+Without a `Preset`, `Info()` reads Redis and returns quickly *on a small collection*, which
+is why it is the readiness check here. It is not a ping: on V2 it runs
 `HGETALL` against the trie hash and unmarshals the complete keyword and prefix arrays to
 return their two lengths, so cost and allocations scale with the whole dictionary.
 

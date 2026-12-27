@@ -54,7 +54,7 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
 ### Prerequisites
 
 - Go >= 1.26 (CI builds and tests on 1.26)
-- Redis >= 3.0, or Valkey >= 7.2 (for integration tests) — the same floor stated in
+- Redis >= 4.0 (>= 5.0 for V3), or Valkey >= 7.2 (for integration tests) — the same floor stated in
   [`README.md`](README.md) and the
   [installation guide](docs/content/getting-started/installation.md). CI exercises
   `redis:8` and `valkey/valkey:8` only, so anything older is supported but not
@@ -165,7 +165,7 @@ cover:
 
 | Target | What it gates |
 | ------------- | ------------------------------------------------------------- |
-| `docs-verify` | Compiles the Go blocks in `README.md` and `docs/content/**` that opt in with a `<!-- doccheck -->` or `<!-- doccheck:server -->` marker — 25 of the 93 Go fences today. An unmarked block is never compiled, so add the marker when you add an example that should not be allowed to rot |
+| `docs-verify` | Compiles the Go blocks in `README.md` and `docs/content/**` that opt in with a `<!-- doccheck -->` or `<!-- doccheck:server -->` marker — 26 of the 47 Go fences today. An unmarked block is never compiled, so add the marker when you add an example that should not be allowed to rot |
 | `api-check` | Rewrites `api/v1.txt` and fails on the diff, so an unrecorded change to the public API cannot merge. See [`api/README.md`](api/README.md) |
 | `tidy-check` | Runs `go mod tidy` across all three modules and fails on the diff. Not part of `all` — it runs as a pre-commit hook |
 

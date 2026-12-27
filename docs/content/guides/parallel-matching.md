@@ -34,7 +34,7 @@ Only `Boundary` changes between these; everything else stays as above.
 | -------- | --------- | --------- |
 | `ChunkBoundaryWord` (default) | Whitespace | Natural language |
 | `ChunkBoundaryLine` | Newlines | Log files |
-| `ChunkBoundarySentence` | `.` `!` `?` | Documents |
+| `ChunkBoundarySentence` | `.` `!` `?` followed by whitespace | Documents |
 
 Boundary choice alone does not protect a keyword that straddles a split. `AutoOverlap`
 does.

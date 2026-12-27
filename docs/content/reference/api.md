@@ -103,6 +103,7 @@ See [Batch Operations](../../guides/batch-operations/) for the modes and result 
 | `FindIndex(text)` | `map[string][]int` | Keyword to its rune start positions |
 | `FindSet(text)` | `[]string` | Each keyword once, in first-match order |
 | `FindMatches(text, *MatchOptions)` | `[]Match` | Every occurrence with its rune span |
+| `FindMatchesAppend(dst, text, *MatchOptions)` | `[]Match` | `FindMatches` appended to `dst`, to reuse one buffer |
 | `Contains(text)` | `bool` | Stops at the first match |
 | `FindStream(reader, callback)` | `error` | Scans an `io.Reader` without buffering it |
 | `FindMany(texts)` | `map[string][]string` | Keyed by input text |
@@ -123,7 +124,7 @@ Use the narrowest operation that matches the input and result you need:
 | Scan an `io.Reader` | `FindStreamContext` | Incremental overlapping matches; callback `false` stops |
 | Scan several bounded strings | `FindManyContext` | One loaded engine and results keyed by input text |
 | Scan one large string concurrently | `FindParallelContext` / `FindIndexParallelContext` | Required positive `ChunkSize`; use `AutoOverlap` for boundary safety |
-| Process bounded text with rewrite or work limits | `Scan`, `MaskText`, `ReplaceText` | V3/versioned text-processing APIs with explicit options |
+| Process bounded text with rewrite or work limits | `Scan`, `MaskText`, `ReplaceText` | [Bounded APIs](../text-processing/) with explicit options |
 
 The non-context methods remain useful for callers that do not need per-operation
 cancellation. Use the `*Context` form when the call may contact Redis or needs a
@@ -198,7 +199,7 @@ type ParallelOptions struct {
 
 const (
     ChunkBoundaryWord     ChunkBoundary = iota // Split at whitespace (default)
-    ChunkBoundarySentence                      // Split at . ! ?
+    ChunkBoundarySentence                      // Split at . ! ? followed by whitespace
     ChunkBoundaryLine                          // Split at newlines
 )
 ```
@@ -259,9 +260,51 @@ batches, a failure returns an error after the batch is rolled back. An entry in
 `result.Skipped` is not an error: it represents a duplicate add or an absent
 remove.
 
+`*OperationError` adds the failed operation and the schema to an underlying error.
+The sentinel errors and their fixes are listed in
+[Troubleshooting](../../operations/troubleshooting/).
+
+## Migration
+
+`MigrateV1ToV2` converts a V1 collection in place. `RollbackToV1` returns to V1 keys that
+`KeepOldKeys` kept.
+
+> **Do not call any other method of the same instance while either one runs.** They switch
+> the schema of the instance without locking.
+
+<!-- doccheck -->
+```go
+result, err := ac.MigrateV1ToV2(&acor.MigrationOptions{
+    DryRun:      false, // true: count the work and write nothing
+    KeepOldKeys: true,  // false (default): delete the V1 keys, so no rollback
+    Progress: func(done, total int, message string) {
+        log.Printf("[%d/%d] %s", done, total, message)
+    },
+})
+if err != nil {
+    log.Fatal(err)
+}
+log.Printf("%s: %d keywords in %d ms", result.Status, result.Keywords, result.DurationMs)
+```
+
+`nil` options mean `DefaultMigrationOptions()`: write, delete the V1 keys, and report no
+progress. A dry run stops after step 4 of 5. Create the instance without a `Preset`,
+otherwise both methods return `ErrMigrationRequiresRedis`. After a migration, the instance
+reads and writes V2 without a cache. Restart the other instances of the collection.
+
+`RollbackToV1` deletes every keyword added since the migration and makes the collection
+read-only again. [Schema V1](../schema-v1/#migrating) lists what to stop and restart.
+
+## Inspecting an instance
+
+- `SchemaVersion()` returns the schema in use, `SchemaV1` or `SchemaV2`.
+- `Debug()` writes the stored keywords and trie to the `Logger`. It writes nothing without a
+  `Logger` or `Debug: true`, or with a `Preset`.
+
 ## Statistics
 
-`Info()` reads Redis; `CacheStats()` does not, so it is cheap to scrape on a timer.
+`Info()` reads Redis, except with a `Preset`, where it reports the local engine and succeeds
+even when Redis is down. `CacheStats()` never reads Redis, so it is cheap to scrape on a timer.
 
 <!-- AUTO-GENERATED:types:start -->
 ```go
@@ -278,7 +321,7 @@ type AhoCorasickInfo struct {
 ```go
 type CacheStats struct {
     PresetReloadFailures uint64        // Failed shared reload jobs, once per job (Preset only; cancellation excluded)
-    PresetPollFailures   uint64        // Failed version polls (Preset with polling enabled only)
+    PresetPollFailures   uint64        // Failed version polls (Preset or EnableCache, with polling enabled)
     Hits                 uint64        // Reads served without rebuilding the automaton
     Misses               uint64        // Reads that waited for a rebuild
     Rebuilds             uint64        // Automaton builds (starts at 1 in Preset mode)
@@ -305,8 +348,9 @@ const (
 
 ## Context variants
 
-Every method that may touch Redis has a `*Context` twin taking an explicit
-`context.Context`: `AddContext`, `RemoveContext`, `FindContext`, `FindIndexContext`,
+Most methods that may touch Redis have a `*Context` twin taking an explicit
+`context.Context`. `MigrateV1ToV2`, `RollbackToV1`, and `FindMatchesAppend` have none. The
+twins are `AddContext`, `RemoveContext`, `FindContext`, `FindIndexContext`,
 `FindSetContext`, `FindMatchesContext`, `ContainsContext`, `FindStreamContext`,
 `FlushContext`, `InfoContext`, `SuggestContext`, `SuggestIndexContext`,
 `AddManyContext`, `RemoveManyContext`, `FindManyContext`, `FindParallelContext`, and

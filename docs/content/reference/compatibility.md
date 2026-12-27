@@ -89,11 +89,11 @@ The structs ACOR *returns* run the other way. `AhoCorasickInfo`, `MigrationResul
 `BatchResult`, and `CacheStats` are built by ACOR and read by you, so a new field cannot
 break a reader — and they do gain fields inside `v1`. The condition is only that you not
 construct or whole-value compare one: assert on the fields you care about, and a later
-release adding a sixth counter stays invisible.
+release adding another counter stays invisible.
 
 Their JSON field names are covered too. `api/v1.txt` records struct tags, so renaming
 `json:"status"` is a breaking change even though it moves no Go signature. That applies to
-marshaling a returned struct yourself; the `acor` command's own `--json` output is a CLI
+marshaling a returned struct yourself; the `acor` command's own JSON output is a CLI
 detail and stays uncovered.
 
 ### Do not expect the exported interface to grow
@@ -201,6 +201,17 @@ One failure stopped being silent after `v1.8.1`. A V2 collection whose keys had 
 from Redis read as an empty dictionary, and the next `Add` replaced it. Both now return
 `ErrCollectionMissing`. If you delete or expire the keys on purpose, call `Flush` instead, or
 call `Create` again before using the collection.
+
+Later releases changed these errors:
+
+- `v1.9.0`: a `CaseSensitive` V2 collection rejects a keyword that is not valid UTF-8 with
+  `ErrInvalidKeyword`.
+- `v1.10.1`: V3 returns `ErrVersionedCorrupt` instead of `redis.Nil` when a stored chunk or
+  generation record is missing. If you check `redis.Nil` to detect missing data, check
+  `ErrVersionedCorrupt` instead. `ResolveOperation` still returns `redis.Nil` for a missing
+  receipt.
+- `v1.10.1`: after `RollbackToV1`, `Add` on an instance still open as V2 returns
+  `ErrV1ReadOnly`.
 
 ## `v2`
 

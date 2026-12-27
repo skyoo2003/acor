@@ -104,6 +104,7 @@ input", not as a position list.
 | Request body | 1 MiB | Every `POST` route |
 | Keyword length | 1,024 bytes | `/v1/add`. V2 stores every prefix of a keyword, so a write costs the square of its length |
 | Matches per search | 100,000 | `/v1/find`, `/v1/find-index`, `/v1/versioned/find`. Also the highest `max_matches` and `max_candidates` that `scan` accepts; larger values are lowered to it |
+| `mask` and `replace-text` | 1,000 matches, 100,000 candidates, 4 MiB of output | `/v1/versioned/mask`, `/v1/versioned/replace-text`. Larger values in the request are lowered to these |
 | Matched text per response | 16 MiB | `/v1/find`, `/v1/versioned/find`, `/v1/versioned/scan` |
 
 A search over a limit fails with `400` instead of returning part of the matches. Split the
@@ -127,8 +128,11 @@ Every failure the handler produces is `{"error":"<message>"}` with
 | `409` | V3 expected-version conflict | `{"error":"..."}` |
 | `503` | V3 maintenance or closed collection | `{"error":"..."}` |
 | `500` | Any other error from the underlying collection | `{"error":"<the error's own text>"}` |
+| `404` | V3 `resolve-operation` finds no receipt. This [does not prove that the write failed](../../reference/versioned/#ambiguous-commits) | `{"error":"redis: nil"}` |
+| `504` | A V3 request passes its deadline | `{"error":"..."}` |
+| `499` | A V3 request is canceled, usually because the client disconnected | `{"error":"..."}` |
 | `404` | No such path | **`text/plain`**, `404 page not found` |
-| `301` | Path needs canonicalizing (`/v1//info`) | **`text/html`**, Go's `Moved Permanently` page |
+| `307` | Path needs canonicalizing (`/v1//info`) | **`text/html`** for `GET`, Go's `Temporary Redirect` page; empty for `POST` |
 
 The body is read as it is decoded, so whichever fault surfaces first is the one you get: an
 oversized body that is *also* malformed comes back as the `400`, because the decoder
@@ -145,11 +149,11 @@ text is not part of any promise.
 only the routes above, so `/readyz` returns the `404`. It exists only if you mount
 `health.RegisterHTTPHandlers` on an outer mux, as [Running a Server](../running/) does.
 
-**Not every response is JSON.** The `404` and the `301` are answered by Go's
+**Not every response is JSON.** The `404` for an unknown path and the `307` are answered by Go's
 `http.ServeMux` before ACOR's handler sees them. `/v1//info`, `/v1/./info`, and
-`/v1/../v1/info` all redirect to `/v1/info` — and a client that follows redirects
-automatically may downgrade the `POST` to a `GET` and then receive a `405`, turning a
-doubled slash into a confusing method error. Normalize paths before sending.
+`/v1/../v1/info` all redirect to `/v1/info`. A `307` keeps the method and the
+body, but a client that does not follow redirects sees the `307` itself. Normalize paths
+before sending.
 
 ## Disconnecting does not cancel the work
 

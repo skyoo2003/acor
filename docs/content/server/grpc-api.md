@@ -58,7 +58,8 @@ examples](../http-api/).
 Legacy RPCs return `InvalidArgument` when a request exceeds a
 [limit](../http-api/#limits), and `Internal` for every other error. V3 maps invalid input and limits to
 `InvalidArgument`, expected-version conflicts to `Aborted`, missing operation receipts to
-`NotFound`, and maintenance or a closed collection to `Unavailable`. An ambiguous V3 commit
+`NotFound`, maintenance or a closed collection to `Unavailable`, an exceeded deadline to
+`DeadlineExceeded`, and cancellation to `Canceled`. An ambiguous V3 commit
 returns a normal `VersionedWriteResponse` with `outcome == "unknown"` and an operation ID;
 recover it with `ResolveOperation` rather than retrying the write.
 
@@ -128,7 +129,7 @@ before setting a probe interval:
   context cancellation either, so shutdown stops marking the server `NOT_SERVING`. Give
   every checker its own deadline — [Running a Server](../running/) uses 2 seconds.
 - **A nil `Health` field means no health service at all**, so a probe fails with
-  `UNIMPLEMENTED`, not `SERVING` (`server/grpc.go:77`). For a service that always answers
+  `UNIMPLEMENTED`, not `SERVING` (see `NewGRPCServerWithObservability`). For a service that always answers
   `SERVING`, pass an empty `health.NewChecker()`; the nil-*checker*-means-`SERVING` rule
   lives inside `RegisterGRPCHealthServer` and is reachable only by calling that yourself.
 - **The `ctx` passed to `NewGRPCServerWithObservability` bounds the poller.** Cancelling it
