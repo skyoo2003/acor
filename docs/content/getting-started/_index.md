@@ -1,5 +1,6 @@
 ---
 title: "Getting Started"
+description: "Install ACOR and build your first matcher."
 weight: 1
 ---
 

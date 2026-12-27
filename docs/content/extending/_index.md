@@ -1,5 +1,6 @@
 ---
 title: "Extending"
+description: "Why Redis is the only backend, and how to test without one."
 weight: 7
 ---
 

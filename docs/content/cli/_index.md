@@ -1,5 +1,6 @@
 ---
 title: "CLI"
+description: "Drive a collection from the shell."
 weight: 6
 ---
 

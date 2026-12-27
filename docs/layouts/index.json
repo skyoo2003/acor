@@ -1,0 +1,8 @@
+{{- $pages := slice -}}
+{{- range site.RegularPages -}}
+  {{- $pages = $pages | append (dict "title" .Title "section" .CurrentSection.Title "url" .RelPermalink "text" (.Plain | htmlUnescape)) -}}
+{{- end -}}
+{{- range site.Home.Sections -}}
+  {{- $pages = $pages | append (dict "title" .Title "section" "Section" "url" .RelPermalink "text" (.Plain | htmlUnescape)) -}}
+{{- end -}}
+{{- $pages | jsonify -}}

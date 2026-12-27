@@ -1,0 +1,56 @@
+{{ define "home" }}
+  <section class="hero">
+    <span class="pill">Open source · Go library, CLI, and server module</span>
+    <h1>{{ .Params.hero_title }}</h1>
+    <p class="hero-text">{{ .Params.hero_text }}</p>
+    <ul class="chips" aria-label="Supported topologies">
+      {{ range .Params.topologies }}<li>{{ . }}</li>{{ end }}
+    </ul>
+    <p class="actions">
+      <a class="button primary" href="{{ "getting-started/quick-start/" | relURL }}">Quick Start</a>
+      <a class="button" href="{{ "reference/api/" | relURL }}">API Reference</a>
+      <a class="button" href="https://github.com/skyoo2003/acor">GitHub</a>
+    </p>
+    <p class="badges">
+      <a href="https://github.com/skyoo2003/acor/releases/latest"><img alt="Latest release" height="20" src="https://img.shields.io/github/release/skyoo2003/acor.svg?style=flat-square"></a>
+      <a href="https://pkg.go.dev/github.com/skyoo2003/acor/pkg/acor"><img alt="Go Reference" height="20" src="https://img.shields.io/badge/go-reference-176b57?style=flat-square"></a>
+      <a href="https://github.com/skyoo2003/acor/blob/main/LICENSE"><img alt="License" height="20" src="https://img.shields.io/github/license/skyoo2003/acor.svg?style=flat-square"></a>
+    </p>
+  </section>
+
+  {{/* Recorded from the CLI against a real Redis; keep the spans and the transcript in step. */}}
+  {{ $matches := slice (dict "keyword" "she" "start" 1 "end" 4) (dict "keyword" "he" "start" 2 "end" 4) (dict "keyword" "hers" "start" 2 "end" 6) }}
+  <figure class="showcase">
+    <div class="showcase-panels">
+      <div class="panel">
+        <h2>One dictionary in Redis</h2>
+        <ul class="chips">{{ range slice "he" "she" "his" "hers" }}<li><code>{{ . }}</code></li>{{ end }}</ul>
+        <h2>Every match, overlaps included</h2>
+        <div class="spans" role="img" aria-label="In the text ushers: {{ range $i, $m := $matches }}{{ if $i }}, {{ end }}{{ $m.keyword }} from {{ $m.start }} to {{ $m.end }}{{ end }}">
+          {{ range $i, $c := split "ushers" "" }}<span class="cell"><small>{{ $i }}</small>{{ $c }}</span>{{ end }}
+          {{ range $matches }}<span class="bar" style="grid-column: {{ add .start 1 }} / {{ add .end 1 }}">{{ .keyword }}</span>{{ end }}
+        </div>
+      </div>
+      <pre class="terminal" tabindex="0" aria-label="CLI transcript"><code><b>$ acor -name sample add-many he she his hers</b>
+{"added":["he","she","his","hers"],"failed":[],"skipped":[]}
+
+<b>$ acor -name sample find ushers</b>
+{"matches":["she","he","hers"]}
+
+<b>$ acor -name sample find-index ushers</b>
+{"matches":{"he":[2],"hers":[2],"she":[1]}}</code></pre>
+    </div>
+    <figcaption>Seed a dictionary once, then match from any process that reaches it. <a href="{{ "cli/commands/" | relURL }}">See the CLI commands</a>.</figcaption>
+  </figure>
+
+  <article class="content">{{ .Content }}</article>
+
+  <section aria-labelledby="explore">
+    <h2 id="explore">Explore the documentation</h2>
+    <div class="doc-grid">
+      {{ range .Sections }}
+        <a class="doc-card" href="{{ .RelPermalink }}">{{ partial "icon.html" .Section }}<strong>{{ .LinkTitle }}</strong><span>{{ .Description }}</span></a>
+      {{ end }}
+    </div>
+  </section>
+{{ end }}

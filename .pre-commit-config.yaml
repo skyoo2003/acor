@@ -8,6 +8,7 @@ repos:
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
       - id: check-json
+        exclude: ^docs/layouts/  # Hugo templates, not JSON
       - id: check-yaml
         args:
           - "--allow-multiple-documents"

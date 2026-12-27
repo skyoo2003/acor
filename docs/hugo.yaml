@@ -1,9 +1,14 @@
 baseURL: https://skyoo2003.github.io/acor/
-languageCode: en-us
+locale: en-us
 title: ACOR Docs
 disableKinds:
   - taxonomy
   - term
+outputs:
+  home:
+    - html
+    - rss
+    - json
 module:
   mounts:
     - source: ../test/benchmarks/results/v3-delta-20260914-redis.json
@@ -19,6 +24,9 @@ caches:
     dir: :cacheDir/images
 markup:
   goldmark:
+    renderHooks:
+      link:
+        useEmbedded: never  # it resolves "../" by content path, not page URL
     renderer:
       unsafe: true
     extensions:
@@ -27,7 +35,7 @@ markup:
   highlight:
     codeFences: true
     guessSyntax: true
-    style: github
+    noClasses: false
   tableOfContents:
     endLevel: 3
     ordered: false

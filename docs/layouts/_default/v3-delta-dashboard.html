@@ -1,8 +1,8 @@
 {{ define "main" }}
-{{ $redis := site.Data.v3delta.redis }}
-{{ $valkey := site.Data.v3delta.valkey }}
-{{ $v3 := site.Data.benchmarks.v3 }}
-{{ $r2r3 := site.Data.benchmarks.r2r3 }}
+{{ $redis := hugo.Data.v3delta.redis }}
+{{ $valkey := hugo.Data.v3delta.valkey }}
+{{ $v3 := hugo.Data.benchmarks.v3 }}
+{{ $r2r3 := hugo.Data.benchmarks.r2r3 }}
 {{ if not (and $redis $valkey) }}{{ errorf "V3 delta dashboard requires both final benchmark JSON files" }}{{ end }}
 {{ if not (and $v3 $r2r3) }}{{ errorf "V3 delta dashboard requires archived V3 and R2/R3 benchmark JSON files" }}{{ end }}
 {{ $servers := slice (dict "name" "Redis" "data" $redis) (dict "name" "Valkey" "data" $valkey) }}
@@ -26,19 +26,18 @@
 {{ end }}
 <article class="content v3dash">
   <style>
-    .docs-layout:has(.v3dash) { grid-template-columns: minmax(0, 1000px); }
-    .docs-layout:has(.v3dash) .toc { display: none; }
+    .docs-layout:has(.v3dash) :is(.toc, .toc-inline) { display: none; }
+    @media (min-width: 1200px) { .docs-layout:has(.v3dash) main { grid-column: 2 / -1; } }
     .v3dash .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; margin: 1.4rem 0; }
-    .v3dash .card { padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+    .v3dash .card { padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
     .v3dash .card strong { display: block; font-size: clamp(1.35rem, 2vw, 1.8rem); line-height: 1.2; }
     .v3dash .card span { display: block; color: var(--muted); font-size: .85rem; }
-    .v3dash .fail { color: #b23b32; }
+    .v3dash .fail { color: light-dark(#b23b32, #ff9a8c); }
     .v3dash .pass { color: var(--accent); }
     .v3dash td, .v3dash th { min-width: 0; white-space: nowrap; }
     .v3dash td:first-child, .v3dash th:first-child { white-space: normal; }
-    .v3dash progress { width: 7rem; max-width: 100%; height: .7rem; accent-color: #b23b32; vertical-align: middle; }
+    .v3dash progress { width: 7rem; max-width: 100%; height: .7rem; accent-color: light-dark(#b23b32, #ff9a8c); vertical-align: middle; }
     .v3dash .note { color: var(--muted); font-size: .9rem; }
-    @media (prefers-color-scheme: dark) { .v3dash .fail { color: #ff9a8c; } .v3dash progress { accent-color: #ff9a8c; } }
     @media (max-width: 700px) { .v3dash .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
   {{ .Content }}

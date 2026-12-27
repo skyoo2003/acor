@@ -1,5 +1,6 @@
 ---
 title: "Operations"
+description: "Deploy, monitor, and troubleshoot ACOR."
 weight: 4
 ---
 

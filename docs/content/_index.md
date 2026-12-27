@@ -1,8 +1,24 @@
 ---
 title: ACOR Documentation
+description: Aho-Corasick keyword matching for Go, with one dictionary in Redis or Valkey shared by every instance.
 hero_title: Aho-Corasick for Go, with the dictionary in Redis.
 hero_text: ACOR stores and queries Aho-Corasick patterns in Redis, and reaches you three ways — a Go library, an acor CLI, and an experimental server module speaking HTTP and gRPC. All three drive the same collection, across standalone Redis, Sentinel, Cluster, and Ring.
+topologies:
+  - Redis
+  - Valkey
+  - Sentinel
+  - Cluster
+  - Ring
 ---
+
+## Why ACOR
+
+- **Shared state** — every instance reads the same Redis-backed dictionary.
+- **Runtime updates** — change keywords without a redeploy; other instances catch up
+  eventually, not instantly.
+- **Local reads** — with a [preset](guides/preset-engine/), a loaded engine matches in memory
+  with no Redis round trips. Without a preset or cache, `Find` reads Redis.
+- **Full matching API** — occurrences, positions, sets, streams, batches, and parallel scans.
 
 ## Getting Started
 
@@ -36,36 +52,3 @@ func main() {
   fmt.Println(matched)
 }
 ```
-
-## Explore the Documentation
-
-<div class="doc-grid">
-  <a class="doc-card" href="getting-started/">
-    <strong>Getting Started</strong>
-    <span>Install ACOR and build your first matcher.</span>
-  </a>
-  <a class="doc-card" href="guides/">
-    <strong>Guides</strong>
-    <span>Batch, parallel, and preset-optimized engines.</span>
-  </a>
-  <a class="doc-card" href="reference/">
-    <strong>Reference</strong>
-    <span>Public API, storage schemas, and measurements.</span>
-  </a>
-  <a class="doc-card" href="operations/">
-    <strong>Operations</strong>
-    <span>Deploy, monitor, and troubleshoot ACOR.</span>
-  </a>
-  <a class="doc-card" href="server/">
-    <strong>Server</strong>
-    <span>Serve a collection over HTTP or gRPC.</span>
-  </a>
-  <a class="doc-card" href="cli/">
-    <strong>CLI</strong>
-    <span>Drive a collection from the shell.</span>
-  </a>
-  <a class="doc-card" href="extending/">
-    <strong>Extending</strong>
-    <span>Why Redis is the only backend, and how to test without one.</span>
-  </a>
-</div>
