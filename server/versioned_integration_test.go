@@ -50,8 +50,8 @@ func newVersionedTransportIntegration(t *testing.T) (ctx context.Context, writer
 		for _, pattern := range []string{root + "}:*", root + "-shard-*}:*"} {
 			var keys []string
 			iter := cleanup.Scan(cleanupCtx, 0, pattern, 100).Iterator()
-			for iter.Next(cleanupCtx) {
-				keys = append(keys, iter.Val())
+			for key := range iter.Vals(cleanupCtx) {
+				keys = append(keys, key)
 			}
 			if err := iter.Err(); err != nil {
 				t.Error(err)
